@@ -20,6 +20,12 @@ describe('defaults security configurations', () => {
     await pg.afterEach();
   });
 
+  it('does not install pg_textsearch as a side effect', async () => {
+    const [{ installed }] = await pg.any(`SELECT
+      EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_textsearch') AS installed`);
+    expect(installed).toBe(false);
+  });
+
   describe('database privileges', () => {
     it('should revoke all database privileges from PUBLIC', async () => {
       // Get current database name

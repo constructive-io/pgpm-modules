@@ -80,6 +80,10 @@ pgpm deploy --createdb --database mydb1
 
 ## What It Does
 
+Defaults does not install BM25 (`pg_textsearch`). Applications that use it
+should declare it as a direct dependency and install it before
+`pgpm-defaults` so its functions retain their standard execution privileges.
+
 This package executes three critical security operations:
 
 ### 1. Revoke Database Access from PUBLIC
