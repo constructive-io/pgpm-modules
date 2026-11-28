@@ -80,10 +80,9 @@ pgpm deploy --createdb --database mydb1
 
 ## What It Does
 
-Defaults installs BM25 (`pg_textsearch`) before changing default function
-privileges when the server provides it. On servers without the extension,
-including Supabase instances without BM25, defaults skips it. Applications
-that use BM25 should declare `pg_textsearch` as a direct dependency.
+Defaults does not install BM25 (`pg_textsearch`). Applications that use it
+should declare it as a direct dependency and install it before
+`pgpm-defaults` so its functions retain their standard execution privileges.
 
 This package executes three critical security operations:
 
