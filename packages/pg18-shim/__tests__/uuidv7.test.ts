@@ -22,10 +22,12 @@ test('provides usable UUIDv7 and reverts without removing native UUIDv7', async 
   );
   await pg.query(migration('deploy'));
   await pg.query(migration('verify'));
-  const [{ id }] = await pg.any('SELECT uuidv7()::text AS id');
+  const uuidv7 = native ? 'pg_catalog.uuidv7()' : 'public.uuidv7()';
+  const [{ id }] = await pg.any(`SELECT ${uuidv7}::text AS id`);
+  expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   const timestamp = parseInt(id.slice(0, 13).replace('-', ''), 16);
   expect(Math.abs(Date.now() - timestamp)).toBeLessThan(5000);
-  const [{ count }] = await pg.any('SELECT count(DISTINCT uuidv7())::int AS count FROM generate_series(1, 100)');
+  const [{ count }] = await pg.any(`SELECT count(DISTINCT ${uuidv7})::int AS count FROM generate_series(1, 100)`);
   expect(count).toBe(100);
   await pg.query(migration('revert'));
   const [{ shim, usable }] = await pg.any(`SELECT
@@ -40,5 +42,21 @@ test('does not replace or remove an existing public.uuidv7()', async () => {
   await pg.query(migration('deploy'));
   await pg.query(migration('revert'));
   const [{ existing }] = await pg.any("SELECT to_regprocedure('public.uuidv7()') IS NOT NULL AS existing");
+  expect(existing).toBe(true);
+});
+
+test('leaves an existing defaulted public.uuidv7 alone without calling it during verify', async () => {
+  await pg.query(`CREATE FUNCTION public.uuidv7(interval DEFAULT '0 seconds')
+    RETURNS uuid LANGUAGE plpgsql AS $$BEGIN
+      RAISE EXCEPTION 'verify must not execute this function';
+    END;$$`);
+  await pg.query(migration('deploy'));
+  await pg.query(migration('verify'));
+  const [{ shim }] = await pg.any("SELECT to_regprocedure('public.uuidv7()') IS NOT NULL AS shim");
+  expect(shim).toBe(false);
+  await pg.query(migration('revert'));
+  const [{ existing }] = await pg.any(
+    "SELECT to_regprocedure('public.uuidv7(interval)') IS NOT NULL AS existing"
+  );
   expect(existing).toBe(true);
 });
