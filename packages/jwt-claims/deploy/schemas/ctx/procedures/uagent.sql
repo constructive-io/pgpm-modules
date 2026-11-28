@@ -12,7 +12,7 @@ CREATE FUNCTION ctx.uagent()
 AS $$
   SELECT nullif(current_setting('jwt.claims.user_agent', true), '');
 $$
-LANGUAGE 'sql' STABLE LEAKPROOF PARALLEL SAFE;
+LANGUAGE 'sql' STABLE PARALLEL SAFE;
 
 GRANT EXECUTE ON FUNCTION ctx.uagent() TO authenticated;
 

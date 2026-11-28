@@ -12,7 +12,7 @@ CREATE FUNCTION jwt_public.current_origin()
 AS $$
   SELECT nullif(current_setting('jwt.claims.origin', true), '')::origin;
 $$
-LANGUAGE 'sql' STABLE LEAKPROOF PARALLEL SAFE;
+LANGUAGE 'sql' STABLE PARALLEL SAFE;
 
 GRANT EXECUTE ON FUNCTION jwt_public.current_origin() TO authenticated;
 

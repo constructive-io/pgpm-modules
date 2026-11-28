@@ -13,7 +13,7 @@ CREATE FUNCTION jwt_public.current_role_type()
 AS $$
   SELECT coalesce(nullif(current_setting('jwt.claims.role_type', TRUE), ''), 'user');
 $$
-LANGUAGE 'sql' STABLE LEAKPROOF PARALLEL SAFE;
+LANGUAGE 'sql' STABLE PARALLEL SAFE;
 
 GRANT EXECUTE ON FUNCTION jwt_public.current_role_type() TO authenticated;
 

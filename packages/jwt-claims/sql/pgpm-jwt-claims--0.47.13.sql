@@ -5,25 +5,25 @@ GRANT USAGE ON SCHEMA ctx TO authenticated, anonymous;
 
 CREATE FUNCTION ctx.ip_address() RETURNS inet AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.ip_address', true), '')::inet;
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION ctx.ip_address() TO authenticated;
 
 CREATE FUNCTION ctx.origin() RETURNS origin AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.origin', true), '')::origin;
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION ctx.origin() TO authenticated;
 
 CREATE FUNCTION ctx.uagent() RETURNS text AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.user_agent', true), '');
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION ctx.uagent() TO authenticated;
 
 CREATE FUNCTION ctx.uid() RETURNS uuid AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.user_id', true), '')::uuid;
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION ctx.uid() TO authenticated;
 
@@ -55,7 +55,7 @@ GRANT USAGE ON SCHEMA jwt_public TO authenticated, anonymous;
 
 CREATE FUNCTION jwt_public.current_user_id() RETURNS uuid AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.user_id', TRUE), '')::uuid;
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION jwt_public.current_user_id() TO authenticated;
 
@@ -63,7 +63,7 @@ GRANT EXECUTE ON FUNCTION jwt_public.current_user_id() TO anonymous;
 
 CREATE FUNCTION jwt_public.current_ip_address() RETURNS inet AS $EOFCODE$
   SELECT nullif(trim(current_setting('jwt.claims.ip_address', TRUE)), '')::inet;
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION jwt_public.current_ip_address() TO authenticated;
 
@@ -71,7 +71,7 @@ GRANT EXECUTE ON FUNCTION jwt_public.current_ip_address() TO anonymous;
 
 CREATE FUNCTION jwt_public.current_user_agent() RETURNS text AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.user_agent', TRUE), '');
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION jwt_public.current_user_agent() TO authenticated;
 
@@ -79,19 +79,19 @@ GRANT EXECUTE ON FUNCTION jwt_public.current_user_agent() TO anonymous;
 
 CREATE FUNCTION jwt_public.current_origin() RETURNS origin AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.origin', true), '')::origin;
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION jwt_public.current_origin() TO authenticated;
 
 CREATE FUNCTION jwt_public.current_principal_id() RETURNS uuid AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.principal_id', TRUE), '')::uuid;
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION jwt_public.current_principal_id() TO authenticated;
 
 CREATE FUNCTION jwt_public.current_role_type() RETURNS text AS $EOFCODE$
   SELECT coalesce(nullif(current_setting('jwt.claims.role_type', TRUE), ''), 'user');
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION jwt_public.current_role_type() TO authenticated;
 
@@ -101,7 +101,7 @@ GRANT USAGE ON SCHEMA jwt_private TO authenticated, anonymous;
 
 CREATE FUNCTION jwt_private.current_database_id() RETURNS uuid AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.database_id', TRUE), '')::uuid;
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION jwt_private.current_database_id() TO anonymous;
 
@@ -129,37 +129,37 @@ GRANT EXECUTE ON FUNCTION jwt_private.require_database_id() TO authenticated;
 
 CREATE FUNCTION jwt_private.current_token_id() RETURNS uuid AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.token_id', true), '')::uuid;
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION jwt_private.current_token_id() TO authenticated;
 
 CREATE FUNCTION jwt_private.current_session_id() RETURNS uuid AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.session_id', true), '')::uuid;
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION jwt_private.current_session_id() TO authenticated;
 
 CREATE FUNCTION jwt_private.current_api_id() RETURNS uuid AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.api_id', TRUE), '')::uuid;
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION jwt_private.current_api_id() TO authenticated;
 
 CREATE FUNCTION jwt_private.current_graph_execution_id() RETURNS uuid AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.graph_execution_id', TRUE), '')::uuid;
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION jwt_private.current_graph_execution_id() TO authenticated;
 
 CREATE FUNCTION jwt_private.current_entity_id() RETURNS uuid AS $EOFCODE$
   SELECT nullif(current_setting('jwt.claims.entity_id', TRUE), '')::uuid;
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION jwt_private.current_entity_id() TO authenticated;
 
 CREATE FUNCTION jwt_private.current_entity_type() RETURNS text AS $EOFCODE$
   SELECT NULLIF(current_setting('jwt.claims.entity_type', TRUE), '');
-$EOFCODE$ LANGUAGE sql STABLE LEAKPROOF PARALLEL safe;
+$EOFCODE$ LANGUAGE sql STABLE PARALLEL safe;
 
 GRANT EXECUTE ON FUNCTION jwt_private.current_entity_type() TO authenticated;
 

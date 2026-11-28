@@ -18,6 +18,15 @@ afterAll(async () => {
   await teardown?.();
 });
 
+it('does not require superuser-only leakproof declarations for claim readers', async () => {
+  const { leakproof_count } = await pg.one(
+    `SELECT count(*)::int AS leakproof_count
+     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname IN ('ctx', 'jwt_public', 'jwt_private') AND p.proleakproof`
+  );
+  expect(leakproof_count).toBe(0);
+});
+
 it('get values', async () => {
   await pg.any(`BEGIN`);
   await pg.any(

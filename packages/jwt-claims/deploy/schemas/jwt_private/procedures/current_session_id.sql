@@ -13,7 +13,7 @@ CREATE FUNCTION jwt_private.current_session_id()
 AS $$
   SELECT nullif(current_setting('jwt.claims.session_id', true), '')::uuid;
 $$
-LANGUAGE 'sql' STABLE LEAKPROOF PARALLEL SAFE;
+LANGUAGE 'sql' STABLE PARALLEL SAFE;
 
 GRANT EXECUTE ON FUNCTION jwt_private.current_session_id() TO authenticated;
 
