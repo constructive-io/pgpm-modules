@@ -1,0 +1,17 @@
+{
+  "name": "@pgpm/pg18-shim",
+  "version": "0.47.13",
+  "description": "Opt-in PostgreSQL 18 UUIDv7 fallback",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "bundle": "pgpm package",
+    "test": "jest"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/constructive-io/pgpm-modules"
+  },
+  "license": "MIT"
+}
