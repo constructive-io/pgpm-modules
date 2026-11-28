@@ -20,6 +20,13 @@ describe('defaults security configurations', () => {
     await pg.afterEach();
   });
 
+  it('installs pg_textsearch when the server provides it', async () => {
+    const [{ available, installed }] = await pg.any(`SELECT
+      EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_textsearch') AS available,
+      EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_textsearch') AS installed`);
+    expect(installed).toBe(available);
+  });
+
   describe('database privileges', () => {
     it('should revoke all database privileges from PUBLIC', async () => {
       // Get current database name

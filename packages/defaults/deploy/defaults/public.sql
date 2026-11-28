@@ -5,6 +5,10 @@ DO $$
 DECLARE
   sql text;
 BEGIN
+  IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_textsearch') THEN
+    CREATE EXTENSION IF NOT EXISTS pg_textsearch;
+  END IF;
+
   SELECT
     format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database()) INTO sql;
   EXECUTE sql;
