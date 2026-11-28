@@ -22,6 +22,11 @@ test('provides usable UUIDv7 and reverts without removing native UUIDv7', async 
   );
   await pg.query(migration('deploy'));
   await pg.query(migration('verify'));
+  if (!native) {
+    const [{ configured }] = await pg.any(`SELECT proconfig IS NOT NULL AS configured
+      FROM pg_catalog.pg_proc WHERE oid = pg_catalog.to_regprocedure('public.uuidv7()')`);
+    expect(configured).toBe(false);
+  }
   const uuidv7 = native ? 'pg_catalog.uuidv7()' : 'public.uuidv7()';
   const [{ id }] = await pg.any(`SELECT ${uuidv7}::text AS id`);
   expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
