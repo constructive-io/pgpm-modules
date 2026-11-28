@@ -1,6 +1,6 @@
 {
   "name": "@pgpm/pg18-shim",
-  "version": "0.47.14",
+  "version": "0.47.15",
   "description": "Opt-in PostgreSQL 18 UUIDv7 fallback",
   "publishConfig": {
     "access": "public"
