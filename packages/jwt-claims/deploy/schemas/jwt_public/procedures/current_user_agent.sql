@@ -16,7 +16,7 @@ CREATE FUNCTION jwt_public.current_user_agent()
 AS $$
   SELECT nullif(current_setting('jwt.claims.user_agent', TRUE), '');
 $$
-LANGUAGE 'sql' STABLE LEAKPROOF PARALLEL SAFE;
+LANGUAGE 'sql' STABLE PARALLEL SAFE;
 
 GRANT EXECUTE ON FUNCTION jwt_public.current_user_agent() TO authenticated;
 

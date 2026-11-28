@@ -10,7 +10,7 @@ CREATE FUNCTION jwt_private.current_entity_type()
 AS $$
   SELECT NULLIF(current_setting('jwt.claims.entity_type', TRUE), '');
 $$
-LANGUAGE 'sql' STABLE LEAKPROOF PARALLEL SAFE;
+LANGUAGE 'sql' STABLE PARALLEL SAFE;
 
 GRANT EXECUTE ON FUNCTION jwt_private.current_entity_type() TO authenticated;
 

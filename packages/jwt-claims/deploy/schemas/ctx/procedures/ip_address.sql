@@ -12,7 +12,7 @@ CREATE FUNCTION ctx.ip_address()
 AS $$
   SELECT nullif(current_setting('jwt.claims.ip_address', true), '')::inet;
 $$
-LANGUAGE 'sql' STABLE LEAKPROOF PARALLEL SAFE;
+LANGUAGE 'sql' STABLE PARALLEL SAFE;
 
 GRANT EXECUTE ON FUNCTION ctx.ip_address() TO authenticated;
 

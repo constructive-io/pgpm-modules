@@ -7,15 +7,13 @@ BEGIN;
 
 -- Returns the client's IP address from the JWT claims
 -- Returns NULL if the claim is not set or empty; a malformed claim raises
--- (invalid_text_representation) rather than reading as "no IP". Still
--- LEAKPROOF: it takes no arguments, so the error can only echo the caller's
--- own claim, never a row value an RLS qual is filtering.
+-- (invalid_text_representation) rather than reading as "no IP".
 CREATE FUNCTION jwt_public.current_ip_address()
   RETURNS inet
 AS $$
   SELECT nullif(trim(current_setting('jwt.claims.ip_address', TRUE)), '')::inet;
 $$
-LANGUAGE 'sql' STABLE LEAKPROOF PARALLEL SAFE;
+LANGUAGE 'sql' STABLE PARALLEL SAFE;
 
 GRANT EXECUTE ON FUNCTION jwt_public.current_ip_address() TO authenticated;
 

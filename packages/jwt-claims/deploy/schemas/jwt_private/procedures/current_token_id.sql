@@ -12,7 +12,7 @@ CREATE FUNCTION jwt_private.current_token_id()
 AS $$
   SELECT nullif(current_setting('jwt.claims.token_id', true), '')::uuid;
 $$
-LANGUAGE 'sql' STABLE LEAKPROOF PARALLEL SAFE;
+LANGUAGE 'sql' STABLE PARALLEL SAFE;
 
 GRANT EXECUTE ON FUNCTION jwt_private.current_token_id() TO authenticated;
 

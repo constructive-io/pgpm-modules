@@ -12,7 +12,7 @@ CREATE FUNCTION ctx.uid()
 AS $$
   SELECT nullif(current_setting('jwt.claims.user_id', true), '')::uuid;
 $$
-LANGUAGE 'sql' STABLE LEAKPROOF PARALLEL SAFE;
+LANGUAGE 'sql' STABLE PARALLEL SAFE;
 
 GRANT EXECUTE ON FUNCTION ctx.uid() TO authenticated;
 
