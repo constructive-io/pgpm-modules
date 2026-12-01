@@ -41,7 +41,8 @@ CREATE TABLE metaschema_public.derives (
   CONSTRAINT valid_kind CHECK (length(kind) > 0),
   CONSTRAINT no_self_derivation CHECK (table_id <> source_table_id),
 
-  CONSTRAINT derives_table_source_uniq UNIQUE (table_id, source_table_id)
+  -- a companion derives from exactly one source table
+  CONSTRAINT derives_table_uniq UNIQUE (table_id)
 );
 
 CREATE INDEX derives_source_table_id_idx ON metaschema_public.derives ( source_table_id );
