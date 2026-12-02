@@ -1,6 +1,6 @@
 {
   "name": "@pgpm/defaults",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Security defaults and baseline configurations",
   "author": "Dan Lynch <pyramation@gmail.com>",
   "contributors": [

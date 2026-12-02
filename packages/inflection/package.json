@@ -1,6 +1,6 @@
 {
   "name": "@pgpm/inflection",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "String inflection utilities for PostgreSQL naming conventions",
   "author": "Dan Lynch <pyramation@gmail.com>",
   "contributors": [

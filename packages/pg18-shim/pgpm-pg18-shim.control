@@ -1,6 +1,6 @@
 # pgpm-pg18-shim extension
 comment = 'Opt-in PostgreSQL 18 UUIDv7 fallback'
-default_version = '1.1.0'
+default_version = '1.1.1'
 module_pathname = '$libdir/pgpm-pg18-shim'
 requires = 'plpgsql'
 relocatable = false

@@ -1,6 +1,6 @@
 {
   "name": "@pgpm/object-tree",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Git-like version control for database objects with commits and refs",
   "author": "Dan Lynch <pyramation@gmail.com>",
   "contributors": [
