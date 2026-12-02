@@ -1,5 +1,5 @@
 EXTENSION = metaschema-schema
-DATA = sql/metaschema-schema--0.47.16.sql
+DATA = sql/metaschema-schema--1.1.0.sql
 
 PG_CONFIG = pg_config
 PGXS := $(shell $(PG_CONFIG) --pgxs)
