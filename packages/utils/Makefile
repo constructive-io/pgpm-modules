@@ -1,5 +1,5 @@
 EXTENSION = pgpm-utils
-DATA = sql/pgpm-utils--0.47.14.sql
+DATA = sql/pgpm-utils--1.1.0.sql
 
 PG_CONFIG = pg_config
 PGXS := $(shell $(PG_CONFIG) --pgxs)

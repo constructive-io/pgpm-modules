@@ -1,5 +1,5 @@
 EXTENSION = pgpm-uuid
-DATA = sql/pgpm-uuid--0.47.14.sql
+DATA = sql/pgpm-uuid--1.1.0.sql
 
 PG_CONFIG = pg_config
 PGXS := $(shell $(PG_CONFIG) --pgxs)
