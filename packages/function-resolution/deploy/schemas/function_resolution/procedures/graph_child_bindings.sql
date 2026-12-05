@@ -2,6 +2,7 @@
 -- requires: schemas/function_resolution/schema
 -- requires: schemas/function_resolution/procedures/graph_resolve_props
 -- requires: schemas/function_resolution/procedures/graph_scope_values
+-- requires: schemas/function_resolution/procedures/graph_type_parts
 
 BEGIN;
 
@@ -37,7 +38,7 @@ BEGIN
     SELECT COALESCE(jsonb_object_agg(p.value ->> 'name', p.value -> 'value'), '{}'::jsonb) INTO props
     FROM jsonb_array_elements(resolved -> 'props') AS p;
 
-    IF graph_child_bindings.node ->> 'type' <> 'subnet' THEN
+    IF function_resolution.graph_type_parts(graph_child_bindings.node ->> 'type') <> ARRAY['core', 'subnet'] THEN
         RETURN jsonb_build_object(
             'ready', true,
             'props', COALESCE((
