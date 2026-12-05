@@ -13,19 +13,21 @@ BEGIN;
 -- job_ids[i] as 'DEFERRED: <reason>'. deferred_at keeps the first deferral so
 -- the worker can bound the wait and fail the job loudly once it is spent. The
 -- next run waits as long as the job has already been deferred, clamped to
--- 1-30 seconds, so the backoff doubles without a counter. Each job's named
--- queue is freed. Ids the worker does not hold are ignored; the rows actually
+-- 1-30 seconds, unless run_ats[i] requests a time within the next 30 seconds.
+-- Each job's named queue is freed. Ids the worker does not hold are ignored; the rows actually
 -- deferred are returned. Duplicate ids are rejected (DUPLICATE_JOB_IDS).
 CREATE FUNCTION app_jobs.defer_jobs_for_worker (
   worker_id text,
   job_ids bigint[],
-  reasons text[]
+  reasons text[],
+  run_ats timestamptz[] DEFAULT NULL
 )
   RETURNS SETOF app_jobs.jobs
   LANGUAGE plpgsql
   AS $$
 DECLARE
   queue_names text[];
+  deferred_job app_jobs.jobs;
 BEGIN
   IF worker_id IS NULL THEN
     PERFORM errors.raise_error('INVALID_WORKER_ID', '{}'::jsonb, 'internal');
@@ -44,12 +46,14 @@ BEGIN
   END IF;
 
   IF reasons IS NULL
-    OR cardinality(reasons) <> cardinality(job_ids) THEN
+    OR cardinality(reasons) <> cardinality(job_ids)
+    OR (run_ats IS NOT NULL AND cardinality(run_ats) <> cardinality(job_ids)) THEN
     PERFORM errors.raise_error(
       'JOB_DEFERRAL_ARRAYS_MISMATCH',
       jsonb_build_object(
         'job_ids', cardinality(job_ids),
-        'reasons', cardinality(reasons)
+        'reasons', cardinality(reasons),
+        'run_ats', cardinality(run_ats)
       ),
       'internal'
     );
@@ -70,21 +74,30 @@ BEGIN
       AND jq.locked_by = worker_id;
   END IF;
 
-  RETURN QUERY
+  FOR deferred_job IN
     UPDATE app_jobs.jobs AS j
     SET attempts = greatest(j.attempts - 1, 0),
         last_error = concat('DEFERRED: ', deferral.reason),
         deferred_at = coalesce(j.deferred_at, now()),
-        run_at = now() + least(
-          greatest(now() - coalesce(j.deferred_at, now()), interval '1 second'),
-          interval '30 seconds'
+        run_at = least(
+          CASE WHEN deferral.run_at IS NULL
+            THEN now() + greatest(now() - coalesce(j.deferred_at, now()), interval '1 second')
+            ELSE greatest(deferral.run_at, now())
+          END,
+          now() + interval '30 seconds'
         ),
         locked_by = NULL,
         locked_at = NULL
-    FROM unnest(job_ids, reasons) AS deferral (job_id, reason)
+    FROM unnest(job_ids, reasons, run_ats) AS deferral (job_id, reason, run_at)
     WHERE j.id = deferral.job_id
       AND j.locked_by = worker_id
-    RETURNING j.*;
+    RETURNING j.*
+  LOOP
+    IF run_ats IS NOT NULL AND deferred_job.task_identifier = 'storage:confirm_upload' THEN
+      PERFORM pg_notify('jobs:insert', ceil(extract(epoch FROM deferred_job.run_at - clock_timestamp()) * 1000)::bigint::text);
+    END IF;
+    RETURN NEXT deferred_job;
+  END LOOP;
 END;
 $$;
 

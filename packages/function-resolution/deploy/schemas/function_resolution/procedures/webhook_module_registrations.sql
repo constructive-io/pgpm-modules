@@ -32,7 +32,10 @@ RETURNS TABLE (
     namespaces_table_name text,
     namespaces_entity_field text,
     namespaces_schema text,
-    function_invocation_module_id uuid
+    function_module_id uuid,
+    function_invocation_module_id uuid,
+    infra_secrets_module_id uuid,
+    namespace_module_id uuid
 ) AS $$
 SELECT
     wm.database_id,
@@ -49,7 +52,10 @@ SELECT
     nsm.namespaces_table_name,
     nsm.entity_field AS namespaces_entity_field,
     nss.schema_name AS namespaces_schema,
-    wm.function_invocation_module_id
+    wm.function_module_id,
+    wm.function_invocation_module_id,
+    wm.infra_secrets_module_id,
+    wm.namespace_module_id
 FROM metaschema_modules_public.webhook_module AS wm
     LEFT JOIN metaschema_public.schema ps ON ps.id = wm.schema_id
     LEFT JOIN metaschema_public.schema pvs ON pvs.id = wm.private_schema_id

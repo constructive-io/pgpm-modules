@@ -22,6 +22,7 @@ CREATE TABLE metaschema_public.derives (
 
   -- what kind of derivation produced the companion ('history', 'i18n', ...)
   kind text NOT NULL,
+  data jsonb NOT NULL DEFAULT '{}'::jsonb,
 
   -- policy derivation configuration
   include_mutations boolean NOT NULL DEFAULT false,

@@ -59,3 +59,62 @@ naming collision. All are `'public'` class.
 | `PRINCIPAL_PRESET_ENTITIES_REQUIRED` | `create_principal_from_preset` — `entity_policy = require_list` and no `entity_ids` were given |
 | `PRINCIPAL_PRESET_UNKNOWN_CAPABILITY` | `create_principal_from_preset` — a capability name in the preset (or override) is not in the tenant's capabilities catalog at that scope |
 | `PRINCIPAL_CHILD_TTL_EXCEEDS_PARENT` | `create_child_principal` — `expires_at` is null or later than the parent principal, the current session, or the session chain |
+
+## Codes: sign-in before the address is proven
+
+A password chosen at sign-up is pending until `verify_email` spends the token it
+was mailed with (`ast_plpgsql_helpers` `identifiers/first_proof`). `sign_in`
+raises one `'public'` code on that state; every other failure keeps the empty
+row, so an address cannot be told apart from an unknown one by anyone who does
+not already hold its pending password.
+
+| Code | Raised when |
+|---|---|
+| `EMAIL_NOT_VERIFIED` | `sign_in` — the password matches the address's pending password, not a live one; the caller must spend the verification link first |
+
+## Reserved codes: file-ref projection guard
+
+The generated BEFORE INSERT OR UPDATE guard on a registered `image`/`upload`/
+`attachment` column (`ast_plpgsql_helpers.file_ref_guard_body`, emitted by the
+`file_ref_field` generator) raises these. All are `'public'` class except
+`FILE_REF_FIELD_UNREGISTERED`, which is `'internal'`: it means the column's
+`file_ref_field` row is gone while its trigger is still installed.
+
+| Code | Raised when |
+|---|---|
+| `FILE_REF_ID_INVALID` | a document (or an `upload[]` element) is NULL, has no `id`, or its `id` is not a uuid |
+| `FILE_REF_FILE_NOT_FOUND` | the `id` is not a files row the writer can see |
+| `FILE_REF_FILE_NOT_LIVE` | the files row is not `uploaded` or `processed` |
+| `FILE_REF_FIELD_UNREGISTERED` | the column has no `file_ref_field` binding to check against |
+| `FILE_REF_BUCKET_MISMATCH` | the files row's bucket does not match the field's bound bucket |
+
+The files table itself carries the bucket's policy. The storage-module
+generator emits a BEFORE INSERT OR UPDATE guard on every files table
+(`<files>_bucket_limits_guard()`, SECURITY DEFINER like the promotion guard, so
+a promotion into a bucket the promoting role cannot see still reads its limits)
+that refuses a declared `mime_type` or `size` the bucket's `allowed_mime_types`
+/ `max_file_size` do not allow. A NULL limit allows anything; the declared
+`mime_type` is compared exactly with the bucket's list, which is written in
+canonical lowercase. All three are `'public'`:
+
+| code | when |
+|---|---|
+| `FILE_BUCKET_NOT_FOUND` | the row's `bucket_id` names no bucket of the module |
+| `FILE_MIME_NOT_ALLOWED` | the declared `mime_type` is not in the bucket's `allowed_mime_types` |
+| `FILE_SIZE_EXCEEDED` | the declared `size` is over the bucket's `max_file_size` |
+
+## Codes: webhook event writers
+
+The webhook module's login-only writers (`<events>_record`, `<events>_link`,
+`<events>_settle`, emitted by the `webhook_module` generator and called by the
+webhook gateway and the worker as `platform_service`) raise these. All are
+`'internal'`: each means the platform's own write path is broken, not that the
+sender did something wrong. A caller without the system role claim gets
+`FORBIDDEN`.
+
+| Code | Raised when |
+|---|---|
+| `WEBHOOK_ENDPOINT_NOT_FOUND` | `<events>_record` — the endpoint the delivery was resolved to has no row |
+| `WEBHOOK_EVENT_NOT_FOUND` | `<events>_link` — the event the gateway just recorded has no row |
+| `WEBHOOK_EVENT_NOT_LINKED` | `<events>_settle` — no event row is linked to the settling invocation |
+| `WEBHOOK_EVENT_STATUS_INVALID` | `<events>_settle` — the status is neither `processed` nor `failed` |

@@ -1600,6 +1600,7 @@ CREATE TABLE metaschema_public.derives (
   table_id uuid NOT NULL,
   source_table_id uuid NOT NULL,
   kind text NOT NULL,
+  data jsonb NOT NULL DEFAULT '{}'::jsonb,
   include_mutations boolean NOT NULL DEFAULT false,
   policy_prefix text NOT NULL DEFAULT 'derived',
   include_grants boolean NOT NULL DEFAULT false,

@@ -271,6 +271,17 @@ describe('login-only pre-request readers', () => {
     expect(rows.map((r) => r.hostname)).toEqual(['a.tenant.test', 'b.tenant.test']);
   });
 
+  it('api_by_name filters schema references whose catalog rows were deleted', async () => {
+    await pg.query(
+      `DELETE FROM metaschema_public.schema WHERE database_id = $1 AND name = 'app'`,
+      [TENANT_DB]
+    );
+    expect(await pg.one(`SELECT * FROM routing_public.api_schemas WHERE api_id = $1`, [TENANT_API]))
+      .toMatchObject({ api_id: TENANT_API });
+    expect(await pg.one(`SELECT schemas FROM function_resolution.api_by_name($1, 'app')`, [TENANT_DB]))
+      .toEqual({ schemas: [] });
+  });
+
   it('service_principal returns the platform principal\'s identity and nothing else', async () => {
     const result = await pg.query(`SELECT * FROM function_resolution.service_principal('platform-service')`);
     expect(result.fields.map((f) => f.name)).toEqual(['user_id', 'bypass_step_up', 'owner_id', 'owner_type']);
@@ -311,6 +322,18 @@ describe('login-only pre-request readers', () => {
     expect(await origins(null)).toEqual([{ allowed_origins: ['https://default.test'] }]);
     expect(await origins('66666666-6666-6666-6666-666666666666')).toEqual([{ allowed_origins: ['https://default.test'] }]);
     expect(await pg.any(`SELECT * FROM function_resolution.cors_origins($1, NULL)`, [OTHER_DB])).toEqual([]);
+  });
+
+  it('auth readers resolve dangling catalog ids exactly like NULL references', async () => {
+    await pg.query(
+      `DELETE FROM metaschema_public.schema WHERE database_id = $1 AND name = 'auth'`,
+      [TENANT_DB]
+    );
+    expect(await pg.any(`SELECT * FROM function_resolution.tenant_auth_entry($1)`, [TENANT_DB])).toEqual([]);
+    expect(await pg.one(`SELECT * FROM function_resolution.pubkey_entry($1)`, [TENANT_DB]))
+      .toMatchObject({ schema_name: null, sign_up_with_key: null });
+    expect(await pg.one(`SELECT * FROM function_resolution.webauthn_entry($1)`, [TENANT_DB]))
+      .toMatchObject({ schema_name: null, credentials_schema: null, sessions_schema: null, session_secrets_schema: null });
   });
 
   it('pubkey_entry and webauthn_entry return that database\'s settings', async () => {

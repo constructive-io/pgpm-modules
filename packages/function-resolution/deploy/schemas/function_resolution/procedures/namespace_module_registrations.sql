@@ -23,7 +23,8 @@ RETURNS TABLE (
     namespace_events_table_name text,
     entity_field text,
     public_schema text,
-    private_schema text
+    private_schema text,
+    id uuid
 ) AS $$
 SELECT
     nm.database_id,
@@ -33,7 +34,8 @@ SELECT
     nm.namespace_events_table_name,
     nm.entity_field,
     ps.schema_name AS public_schema,
-    pvs.schema_name AS private_schema
+    pvs.schema_name AS private_schema,
+    nm.id
 FROM metaschema_modules_public.namespace_module AS nm
     LEFT JOIN metaschema_public.schema ps ON ps.id = nm.schema_id
     LEFT JOIN metaschema_public.schema pvs ON pvs.id = nm.private_schema_id

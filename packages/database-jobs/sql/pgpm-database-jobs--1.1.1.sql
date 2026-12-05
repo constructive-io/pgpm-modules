@@ -55,67 +55,6 @@ $EOFCODE$ LANGUAGE plpgsql VOLATILE SECURITY DEFINER;
 
 COMMENT ON FUNCTION app_jobs.tg_add_job_with_row IS 'Useful shortcut to create a job on insert or update. Pass the task name as the trigger argument, and the record data will automatically be available on the JSON payload.';
 
-CREATE FUNCTION app_jobs.json_build_object_apply(
-  arguments text[]
-) RETURNS pg_catalog.json AS $EOFCODE$
-DECLARE
-  arg text;
-  _sql text;
-  _res json;
-  args text[];
-BEGIN
-  _sql = 'SELECT json_build_object(';
-  FOR arg IN
-  SELECT
-    unnest(arguments)
-    LOOP
-      args = array_append(args, format('''%s''', arg));
-    END LOOP;
-  _sql = _sql || format('%s);', array_to_string(args, ','));
-  EXECUTE _sql INTO _res;
-  RETURN _res;
-END;
-$EOFCODE$ LANGUAGE plpgsql;
-
-CREATE FUNCTION app_jobs.trigger_job_with_fields() RETURNS trigger AS $EOFCODE$
-DECLARE
-  arg text;
-  fn text;
-  i int;
-  args text[];
-BEGIN
-  FOR i IN
-  SELECT
-    *
-  FROM
-    generate_series(1, TG_NARGS) g (i)
-    LOOP
-      IF (i = 1) THEN
-        fn = TG_ARGV[i - 1];
-      ELSE
-        args = array_append(args, TG_ARGV[i - 1]);
-        IF (TG_OP = 'INSERT' OR TG_OP = 'UPDATE') THEN
-          EXECUTE format('SELECT ($1).%s::text', TG_ARGV[i - 1])
-          USING NEW INTO arg;
-        END IF;
-        IF (TG_OP = 'DELETE') THEN
-          EXECUTE format('SELECT ($1).%s::text', TG_ARGV[i - 1])
-          USING OLD INTO arg;
-        END IF;
-        args = array_append(args, arg);
-      END IF;
-    END LOOP;
-  PERFORM
-    app_jobs.add_job (fn, app_jobs.json_build_object_apply (args));
-  IF (TG_OP = 'INSERT' OR TG_OP = 'UPDATE') THEN
-    RETURN NEW;
-  END IF;
-  IF (TG_OP = 'DELETE') THEN
-    RETURN OLD;
-  END IF;
-END;
-$EOFCODE$ LANGUAGE plpgsql VOLATILE SECURITY DEFINER;
-
 CREATE TABLE app_jobs.scheduled_jobs (
   id bigserial PRIMARY KEY,
   database_id uuid NOT NULL,
@@ -323,6 +262,9 @@ CREATE FUNCTION app_jobs.tg_jobs__after_insert() RETURNS trigger AS $EOFCODE$
 BEGIN
   PERFORM
     pg_notify('jobs:insert', '');
+  PERFORM pg_notify('jobs:insert', ceil(extract(epoch FROM run_at - clock_timestamp()) * 1000)::bigint::text)
+    FROM inserted_jobs
+    WHERE task_identifier = 'storage:confirm_upload' AND run_at > now();
   RETURN NULL;
 END;
 $EOFCODE$ LANGUAGE plpgsql;
@@ -330,6 +272,7 @@ $EOFCODE$ LANGUAGE plpgsql;
 CREATE TRIGGER _900_after_insert
   AFTER INSERT
   ON app_jobs.jobs
+  REFERENCING NEW TABLE AS inserted_jobs
   FOR EACH STATEMENT
   EXECUTE FUNCTION app_jobs.tg_jobs__after_insert();
 
@@ -912,7 +855,9 @@ BEGIN
 END;
 $EOFCODE$ LANGUAGE plpgsql VOLATILE SECURITY DEFINER;
 
-GRANT EXECUTE ON FUNCTION app_jobs.add_scheduled_job(text, pg_catalog.json, pg_catalog.json, text, text, int, int, uuid, uuid, text, uuid, uuid, uuid) TO authenticated;
+REVOKE EXECUTE ON FUNCTION app_jobs.add_scheduled_job(text, pg_catalog.json, pg_catalog.json, text, text, int, int, uuid, uuid, text, uuid, uuid, uuid) FROM PUBLIC RESTRICT;
+
+GRANT EXECUTE ON FUNCTION app_jobs.add_scheduled_job(text, pg_catalog.json, pg_catalog.json, text, text, int, int, uuid, uuid, text, uuid, uuid, uuid) TO platform_service;
 
 CREATE FUNCTION app_jobs.schedule_min_interval_seconds(
   schedule_info pg_catalog.json
@@ -1140,7 +1085,9 @@ BEGIN
 END;
 $EOFCODE$ LANGUAGE plpgsql VOLATILE SECURITY DEFINER;
 
-GRANT EXECUTE ON FUNCTION app_jobs.add_job(text, pg_catalog.json, text, text, timestamptz, int, int, uuid, uuid, text, uuid, text, uuid, uuid, uuid) TO authenticated;
+REVOKE EXECUTE ON FUNCTION app_jobs.add_job(text, pg_catalog.json, text, text, timestamptz, int, int, uuid, uuid, text, uuid, text, uuid, uuid, uuid) FROM PUBLIC RESTRICT;
+
+GRANT EXECUTE ON FUNCTION app_jobs.add_job(text, pg_catalog.json, text, text, timestamptz, int, int, uuid, uuid, text, uuid, text, uuid, uuid, uuid) TO platform_service;
 
 CREATE FUNCTION app_jobs.remove_job(
   job_key text
@@ -1886,10 +1833,12 @@ $EOFCODE$;
 CREATE FUNCTION app_jobs.defer_jobs_for_worker(
   worker_id text,
   job_ids bigint[],
-  reasons text[]
+  reasons text[],
+  run_ats timestamptz[] DEFAULT NULL
 ) RETURNS SETOF app_jobs.jobs LANGUAGE plpgsql AS $EOFCODE$
 DECLARE
   queue_names text[];
+  deferred_job app_jobs.jobs;
 BEGIN
   IF worker_id IS NULL THEN
     PERFORM errors.raise_error('INVALID_WORKER_ID', '{}'::jsonb, 'internal');
@@ -1908,12 +1857,14 @@ BEGIN
   END IF;
 
   IF reasons IS NULL
-    OR cardinality(reasons) <> cardinality(job_ids) THEN
+    OR cardinality(reasons) <> cardinality(job_ids)
+    OR (run_ats IS NOT NULL AND cardinality(run_ats) <> cardinality(job_ids)) THEN
     PERFORM errors.raise_error(
       'JOB_DEFERRAL_ARRAYS_MISMATCH',
       jsonb_build_object(
         'job_ids', cardinality(job_ids),
-        'reasons', cardinality(reasons)
+        'reasons', cardinality(reasons),
+        'run_ats', cardinality(run_ats)
       ),
       'internal'
     );
@@ -1934,21 +1885,30 @@ BEGIN
       AND jq.locked_by = worker_id;
   END IF;
 
-  RETURN QUERY
+  FOR deferred_job IN
     UPDATE app_jobs.jobs AS j
     SET attempts = greatest(j.attempts - 1, 0),
         last_error = concat('DEFERRED: ', deferral.reason),
         deferred_at = coalesce(j.deferred_at, now()),
-        run_at = now() + least(
-          greatest(now() - coalesce(j.deferred_at, now()), interval '1 second'),
-          interval '30 seconds'
+        run_at = least(
+          CASE WHEN deferral.run_at IS NULL
+            THEN now() + greatest(now() - coalesce(j.deferred_at, now()), interval '1 second')
+            ELSE greatest(deferral.run_at, now())
+          END,
+          now() + interval '30 seconds'
         ),
         locked_by = NULL,
         locked_at = NULL
-    FROM unnest(job_ids, reasons) AS deferral (job_id, reason)
+    FROM unnest(job_ids, reasons, run_ats) AS deferral (job_id, reason, run_at)
     WHERE j.id = deferral.job_id
       AND j.locked_by = worker_id
-    RETURNING j.*;
+    RETURNING j.*
+  LOOP
+    IF run_ats IS NOT NULL AND deferred_job.task_identifier = 'storage:confirm_upload' THEN
+      PERFORM pg_notify('jobs:insert', ceil(extract(epoch FROM deferred_job.run_at - clock_timestamp()) * 1000)::bigint::text);
+    END IF;
+    RETURN NEXT deferred_job;
+  END LOOP;
 END;
 $EOFCODE$;
 

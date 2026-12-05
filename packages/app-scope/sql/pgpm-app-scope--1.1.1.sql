@@ -44,6 +44,7 @@ BEGIN
         'SELECT %I FROM %I.%I WHERE id = $1',
         lookup_column, lookup_schema, lookup_table
     );
+    -- pgsql-lint-disable-next-line no-dynamic-sql -- lookup-only: the lookup table named by the trigger arguments; %I identifiers, USING-bound values
     EXECUTE v_query INTO v_result USING row_id;
     RETURN v_result;
 END;
@@ -135,6 +136,7 @@ BEGIN
             'SELECT id, parent_membership_type FROM %I.%I WHERE scope = $1',
             v_types_schema, v_types_table
         );
+        -- pgsql-lint-disable-next-line no-dynamic-sql -- lookup-only: the membership_types table resolved from app_scope registration; %I identifiers, USING-bound values
         EXECUTE v_query INTO v_membership_type, v_parent_membership_type USING membership_parent.scope;
 
         IF v_membership_type IS NULL THEN
@@ -148,6 +150,7 @@ BEGIN
                 'SELECT scope FROM %I.%I WHERE id = $1',
                 v_types_schema, v_types_table
             );
+            -- pgsql-lint-disable-next-line no-dynamic-sql -- lookup-only: the membership_types table resolved from app_scope registration; %I identifiers, USING-bound values
             EXECUTE v_query INTO v_parent_scope USING v_parent_membership_type;
         END IF;
     END IF;
@@ -224,7 +227,7 @@ BEGIN
     JOIN metaschema_public.schema users_schema_row
         ON (users_schema_row.id = users_table_row.schema_id
             AND users_schema_row.database_id = users_table_row.database_id)
-    LEFT JOIN metaschema_modules_public.principal_auth_module pam
+    LEFT JOIN metaschema_modules_public.principals_module pam
         ON (pam.database_id = um.database_id)
     LEFT JOIN metaschema_public."table" principals_table_row
         ON (principals_table_row.id = pam.principals_table_id)
