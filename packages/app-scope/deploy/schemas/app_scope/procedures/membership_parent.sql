@@ -88,6 +88,7 @@ BEGIN
             'SELECT id, parent_membership_type FROM %I.%I WHERE scope = $1',
             v_types_schema, v_types_table
         );
+        -- pgsql-lint-disable-next-line no-dynamic-sql -- lookup-only: the membership_types table resolved from app_scope registration; %I identifiers, USING-bound values
         EXECUTE v_query INTO v_membership_type, v_parent_membership_type USING membership_parent.scope;
 
         IF v_membership_type IS NULL THEN
@@ -101,6 +102,7 @@ BEGIN
                 'SELECT scope FROM %I.%I WHERE id = $1',
                 v_types_schema, v_types_table
             );
+            -- pgsql-lint-disable-next-line no-dynamic-sql -- lookup-only: the membership_types table resolved from app_scope registration; %I identifiers, USING-bound values
             EXECUTE v_query INTO v_parent_scope USING v_parent_membership_type;
         END IF;
     END IF;

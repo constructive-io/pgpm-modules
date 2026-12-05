@@ -2,7 +2,7 @@ import { getConnections, PgTestClient } from 'pgsql-test';
 
 // Validation rules:
 // - url: lenient regex ^https?://[^\s]+$ (must start with http/https, no whitespace, paths allowed)
-// - origin: strict regex ^https?://[^/\s]+$ (protocol + host only, no paths for CORS security)
+// - origin: strict regex ^(https?://[^/\s]+|constructive://app)$ (protocol + host only, no paths for CORS security)
 // - attachment: lenient regex ^https?://[^\s]+$ (same as url)
 // - hostname: no whitespace (^[^\s]+$)
 // - email: must contain @ (value ~ '@')
@@ -44,7 +44,8 @@ const validOrigins = [
   'http://localhost:3000',
   'https://api.example.com:8080',
   'http://192.168.1.1',
-  'https://foo_bar.example.com'
+  'https://foo_bar.example.com',
+  'constructive://app'
 ];
 
 // Invalid origins: paths, query strings, fragments, or non-http protocols
@@ -55,6 +56,11 @@ const invalidOrigins = [
   'https://example.com?query=1',
   'https://example.com#fragment',
   'ftp://example.com',
+  'constructive://app/',
+  'constructive://app.evil.example',
+  'constructive://other',
+  'chrome-extension://abcdef',
+  'null',
   'foo.com',
   'not-an-origin'
 ];
@@ -181,7 +187,7 @@ describe('types', () => {
     });
   });
 
-  describe('origin domain (strict regex: ^https?://[^/\\s]+$ - no paths)', () => {
+  describe('origin domain (strict regex: ^(https?://[^/\\s]+|constructive://app)$ - no paths)', () => {
     it('accepts valid origins (protocol + host only)', async () => {
       for (const value of validOrigins) {
         await pg.any(`INSERT INTO customers (origin) VALUES ($1);`, [value]);

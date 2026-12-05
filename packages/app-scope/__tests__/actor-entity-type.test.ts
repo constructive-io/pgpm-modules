@@ -150,15 +150,9 @@ describe('app_scope.actor_entity', () => {
        RETURNING id`,
       [PRINCIPAL_DATABASE_ID, principalSchema.id]
     );
-    const principalSessions = await pg.one<{ id: string }>(
+    const principalScopeOverrides = await pg.one<{ id: string }>(
       `INSERT INTO metaschema_public."table" (database_id, schema_id, name)
-       VALUES ($1, $2, 'sessions')
-       RETURNING id`,
-      [PRINCIPAL_DATABASE_ID, principalSchema.id]
-    );
-    const principalSessionCredentials = await pg.one<{ id: string }>(
-      `INSERT INTO metaschema_public."table" (database_id, schema_id, name)
-       VALUES ($1, $2, 'session_credentials')
+       VALUES ($1, $2, 'principal_scope_overrides')
        RETURNING id`,
       [PRINCIPAL_DATABASE_ID, principalSchema.id]
     );
@@ -174,26 +168,24 @@ describe('app_scope.actor_entity', () => {
       ]
     );
     await pg.query(
-      `INSERT INTO metaschema_modules_public.principal_auth_module
+      `INSERT INTO metaschema_modules_public.principals_module
          (
            database_id,
            schema_id,
            private_schema_id,
            principals_table_id,
            principal_entities_table_id,
-           users_table_id,
-           sessions_table_id,
-           session_credentials_table_id
+           principal_scope_overrides_table_id,
+           users_table_id
          )
-       VALUES ($1, $2, $2, $3, $4, $5, $6, $7)`,
+       VALUES ($1, $2, $2, $3, $4, $5, $6)`,
       [
         PRINCIPAL_DATABASE_ID,
         principalSchema.id,
         principalPrincipals.id,
         principalEntities.id,
+        principalScopeOverrides.id,
         principalUsers.id,
-        principalSessions.id,
-        principalSessionCredentials.id,
       ]
     );
   });
@@ -222,7 +214,7 @@ describe('app_scope.actor_entity', () => {
     ).rejects.toMatchObject({ code: '42704' });
   });
 
-  it('resolves in a database that installs users without principal_auth (minimal preset)', async () => {
+  it('resolves in a database that installs users without principals (minimal preset)', async () => {
     // Minimal is the preset the sync gateway serves; the previous implementation 500'd on it.
     const actual = await pg.one<{ entity_id: string; entity_type: string }>(
       `SELECT * FROM app_scope.actor_entity($1, $2)`,
@@ -231,7 +223,7 @@ describe('app_scope.actor_entity', () => {
     expect(actual).toEqual({ entity_id: APP_USER_ID, entity_type: 'app' });
   });
 
-  it('resolves a principal to its type-1 owner in a database with principal_auth', async () => {
+  it('resolves a principal to its type-1 owner in a database with principals', async () => {
     const actual = await pg.one<{ entity_id: string; entity_type: string }>(
       `SELECT * FROM app_scope.actor_entity($1, $2)`,
       [PRINCIPAL_DATABASE_ID, PRINCIPAL_USER_ID]

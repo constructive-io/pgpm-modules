@@ -30,7 +30,8 @@ RETURNS TABLE (
     public_schema text,
     private_schema text,
     config_schema text,
-    config_private_schema text
+    config_private_schema text,
+    id uuid
 ) AS $$
 SELECT
     ism.database_id,
@@ -45,7 +46,8 @@ SELECT
     pub_s.schema_name AS public_schema,
     pvs.schema_name AS private_schema,
     cfg_s.schema_name AS config_schema,
-    cfg_ps.schema_name AS config_private_schema
+    cfg_ps.schema_name AS config_private_schema,
+    ism.id
 FROM metaschema_modules_public.infra_secrets_module AS ism
     LEFT JOIN metaschema_modules_public.infra_config_module icm
     ON icm.database_id = ism.database_id

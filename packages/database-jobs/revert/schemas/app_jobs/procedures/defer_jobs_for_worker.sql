@@ -2,6 +2,6 @@
 
 BEGIN;
 
-DROP FUNCTION app_jobs.defer_jobs_for_worker(text, bigint[], text[]);
+DROP FUNCTION app_jobs.defer_jobs_for_worker(text, bigint[], text[], timestamptz[]);
 
 COMMIT;

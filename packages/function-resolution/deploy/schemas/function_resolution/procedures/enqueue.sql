@@ -159,7 +159,7 @@ COMMENT ON FUNCTION function_resolution.enqueue(text, json, text, uuid, uuid, te
 
 -- It forwards a caller-chosen task and payload to app_jobs.add_job as its
 -- owner, so no role is granted it: its callers are SECURITY DEFINER triggers
--- that run as the owner.
+-- that run as the owner (constructive-planning#2367).
 REVOKE ALL ON FUNCTION function_resolution.enqueue(text, json, text, uuid, uuid, text, text, text, timestamptz, integer, integer, uuid, text, boolean, text, uuid, uuid, uuid, uuid) FROM PUBLIC;
 
 COMMIT;

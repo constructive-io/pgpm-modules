@@ -8,6 +8,7 @@ SELECT
     table_id,
     source_table_id,
     kind,
+    data,
     include_mutations,
     policy_prefix,
     include_grants

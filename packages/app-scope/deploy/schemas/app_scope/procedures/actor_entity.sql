@@ -2,7 +2,7 @@
 -- requires: schemas/app_scope/schema
 -- requires: metaschema-schema:schemas/metaschema_public/tables/table/table
 -- requires: metaschema-modules:schemas/metaschema_modules_public/tables/users_module/table
--- requires: metaschema-modules:schemas/metaschema_modules_public/tables/principal_auth_module/table
+-- requires: metaschema-modules:schemas/metaschema_modules_public/tables/principals_module/table
 
 BEGIN;
 
@@ -70,7 +70,7 @@ BEGIN
     JOIN metaschema_public.schema users_schema_row
         ON (users_schema_row.id = users_table_row.schema_id
             AND users_schema_row.database_id = users_table_row.database_id)
-    LEFT JOIN metaschema_modules_public.principal_auth_module pam
+    LEFT JOIN metaschema_modules_public.principals_module pam
         ON (pam.database_id = um.database_id)
     LEFT JOIN metaschema_public."table" principals_table_row
         ON (principals_table_row.id = pam.principals_table_id)

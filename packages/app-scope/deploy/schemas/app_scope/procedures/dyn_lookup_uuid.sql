@@ -24,6 +24,7 @@ BEGIN
         'SELECT %I FROM %I.%I WHERE id = $1',
         lookup_column, lookup_schema, lookup_table
     );
+    -- pgsql-lint-disable-next-line no-dynamic-sql -- lookup-only: the lookup table named by the trigger arguments; %I identifiers, USING-bound values
     EXECUTE v_query INTO v_result USING row_id;
     RETURN v_result;
 END;

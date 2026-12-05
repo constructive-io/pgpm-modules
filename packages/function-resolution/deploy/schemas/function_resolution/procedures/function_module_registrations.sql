@@ -22,7 +22,8 @@ RETURNS TABLE (
     definitions_table_name text,
     entity_field text,
     public_schema text,
-    private_schema text
+    private_schema text,
+    id uuid
 ) AS $$
 SELECT
     fm.database_id,
@@ -31,7 +32,8 @@ SELECT
     fm.definitions_table_name,
     fm.entity_field,
     ps.schema_name AS public_schema,
-    pvs.schema_name AS private_schema
+    pvs.schema_name AS private_schema,
+    fm.id
 FROM metaschema_modules_public.function_module AS fm
     LEFT JOIN metaschema_public.schema ps ON ps.id = fm.schema_id
     LEFT JOIN metaschema_public.schema pvs ON pvs.id = fm.private_schema_id

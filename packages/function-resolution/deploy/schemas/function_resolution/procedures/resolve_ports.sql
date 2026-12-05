@@ -8,8 +8,8 @@ BEGIN;
 -- identifier resolves to, in the shape of a graph NodeDefinition
 -- ({name, inputs, outputs}), or NULL when the scope chain has no definition.
 --
--- This is the graph engine's registry fallback for branch semantics:
--- a graph that wires a registered
+-- This is the graph engine's registry fallback for branch semantics
+-- (constructive-planning#1770, #2461 B2): a graph that wires a registered
 -- function such as flow:switch without embedding its definition still has
 -- declared output ports — the registry's — so a port absent from a completed
 -- output is a branch not taken, not PORT_NOT_FOUND. The same chain dispatch

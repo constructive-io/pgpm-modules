@@ -3151,7 +3151,8 @@ CREATE FUNCTION function_resolution.function_module_registrations(
   definitions_table_name text,
   entity_field text,
   public_schema text,
-  private_schema text
+  private_schema text,
+  id uuid
 ) AS $EOFCODE$
 SELECT
     fm.database_id,
@@ -3160,7 +3161,8 @@ SELECT
     fm.definitions_table_name,
     fm.entity_field,
     ps.schema_name AS public_schema,
-    pvs.schema_name AS private_schema
+    pvs.schema_name AS private_schema,
+    fm.id
 FROM metaschema_modules_public.function_module AS fm
     LEFT JOIN metaschema_public.schema ps ON ps.id = fm.schema_id
     LEFT JOIN metaschema_public.schema pvs ON pvs.id = fm.private_schema_id
@@ -3355,7 +3357,8 @@ CREATE FUNCTION function_resolution.infra_secrets_module_registrations(
   public_schema text,
   private_schema text,
   config_schema text,
-  config_private_schema text
+  config_private_schema text,
+  id uuid
 ) AS $EOFCODE$
 SELECT
     ism.database_id,
@@ -3370,7 +3373,8 @@ SELECT
     pub_s.schema_name AS public_schema,
     pvs.schema_name AS private_schema,
     cfg_s.schema_name AS config_schema,
-    cfg_ps.schema_name AS config_private_schema
+    cfg_ps.schema_name AS config_private_schema,
+    ism.id
 FROM metaschema_modules_public.infra_secrets_module AS ism
     LEFT JOIN metaschema_modules_public.infra_config_module icm
     ON icm.database_id = ism.database_id
@@ -3537,7 +3541,8 @@ CREATE FUNCTION function_resolution.namespace_module_registrations(
   namespace_events_table_name text,
   entity_field text,
   public_schema text,
-  private_schema text
+  private_schema text,
+  id uuid
 ) AS $EOFCODE$
 SELECT
     nm.database_id,
@@ -3547,7 +3552,8 @@ SELECT
     nm.namespace_events_table_name,
     nm.entity_field,
     ps.schema_name AS public_schema,
-    pvs.schema_name AS private_schema
+    pvs.schema_name AS private_schema,
+    nm.id
 FROM metaschema_modules_public.namespace_module AS nm
     LEFT JOIN metaschema_public.schema ps ON ps.id = nm.schema_id
     LEFT JOIN metaschema_public.schema pvs ON pvs.id = nm.private_schema_id
@@ -3690,7 +3696,7 @@ $EOFCODE$ LANGUAGE sql STABLE SECURITY DEFINER;
 
 REVOKE ALL ON FUNCTION function_resolution.plans_module_registrations(uuid) FROM PUBLIC RESTRICT;
 
-CREATE FUNCTION function_resolution.principal_auth_module_registrations(
+CREATE FUNCTION function_resolution.principals_module_registrations(
   owner_database_id uuid
 ) RETURNS TABLE (
   database_id uuid,
@@ -3703,12 +3709,12 @@ SELECT
     (pam.database_id = app_scope.platform_database_id()) AS platform_owned,
     pam.sweep_expired_principals_function,
     pvs.schema_name AS private_schema
-FROM metaschema_modules_public.principal_auth_module AS pam
+FROM metaschema_modules_public.principals_module AS pam
     LEFT JOIN metaschema_public.schema pvs ON pvs.id = pam.private_schema_id
 WHERE pam.database_id = $1
 $EOFCODE$ LANGUAGE sql STABLE SECURITY DEFINER;
 
-REVOKE ALL ON FUNCTION function_resolution.principal_auth_module_registrations(uuid) FROM PUBLIC RESTRICT;
+REVOKE ALL ON FUNCTION function_resolution.principals_module_registrations(uuid) FROM PUBLIC RESTRICT;
 
 CREATE FUNCTION function_resolution.repository_module_registrations(
   owner_database_id uuid,
@@ -4143,7 +4149,10 @@ CREATE FUNCTION function_resolution.webhook_module_registrations(
   namespaces_table_name text,
   namespaces_entity_field text,
   namespaces_schema text,
-  function_invocation_module_id uuid
+  function_module_id uuid,
+  function_invocation_module_id uuid,
+  infra_secrets_module_id uuid,
+  namespace_module_id uuid
 ) AS $EOFCODE$
 SELECT
     wm.database_id,
@@ -4160,7 +4169,10 @@ SELECT
     nsm.namespaces_table_name,
     nsm.entity_field AS namespaces_entity_field,
     nss.schema_name AS namespaces_schema,
-    wm.function_invocation_module_id
+    wm.function_module_id,
+    wm.function_invocation_module_id,
+    wm.infra_secrets_module_id,
+    wm.namespace_module_id
 FROM metaschema_modules_public.webhook_module AS wm
     LEFT JOIN metaschema_public.schema ps ON ps.id = wm.schema_id
     LEFT JOIN metaschema_public.schema pvs ON pvs.id = wm.private_schema_id
@@ -5026,3 +5038,384 @@ WHERE rm.database_id = $1
 $EOFCODE$ LANGUAGE sql STABLE SECURITY DEFINER;
 
 REVOKE ALL ON FUNCTION function_resolution.realtime_module_registrations(uuid) FROM PUBLIC RESTRICT;
+
+CREATE FUNCTION function_resolution.app_membership_checkout() RETURNS TABLE (
+  private_schema text,
+  active_app_membership_function text,
+  app_membership_auto_approves_function text
+) AS $EOFCODE$
+BEGIN
+    RETURN QUERY
+    SELECT s.schema_name, m.active_app_membership_function, m.app_membership_auto_approves_function
+    FROM metaschema_modules_public.memberships_module AS m
+    JOIN metaschema_public.schema AS s ON s.id OPERATOR(pg_catalog.=) m.private_schema_id
+    WHERE m.database_id OPERATOR(pg_catalog.=) jwt_private.require_database_id()
+      AND m.scope OPERATOR(pg_catalog.=) 'app'
+      AND m.active_app_membership_function IS NOT NULL
+      AND m.app_membership_auto_approves_function IS NOT NULL;
+
+    IF NOT FOUND THEN
+        PERFORM errors.raise_error(
+            'APP_MEMBERSHIPS_MODULE_REQUIRED',
+            pg_catalog.jsonb_build_object('required_module', 'memberships_module', 'required_scope', 'app', 'requested_by', 'billing'),
+            'internal'
+        );
+    END IF;
+END;
+$EOFCODE$ LANGUAGE plpgsql STABLE SECURITY DEFINER;
+
+REVOKE ALL ON FUNCTION function_resolution.app_membership_checkout() FROM PUBLIC RESTRICT;
+
+GRANT EXECUTE ON FUNCTION function_resolution.app_membership_checkout() TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_ref_target(
+  scope_path text[],
+  value jsonb
+) RETURNS jsonb AS $EOFCODE$
+DECLARE
+    ref text;
+    last text;
+    prop text;
+    dot int;
+    segments text[];
+    part text;
+BEGIN
+    IF jsonb_typeof(graph_ref_target.value) IS DISTINCT FROM 'object'
+        OR jsonb_typeof(graph_ref_target.value -> 'ref') IS DISTINCT FROM 'string'
+        OR (SELECT count(*) FROM jsonb_object_keys(graph_ref_target.value)) <> 1 THEN
+        RETURN NULL;
+    END IF;
+
+    ref := graph_ref_target.value ->> 'ref';
+    last := substring(ref FROM '[^/]*$');
+    IF last NOT IN ('.', '..') THEN
+        dot := length(last) - position('.' IN reverse(last)) + 1;
+        IF position('.' IN last) > 0 AND dot > 1 THEN
+            prop := substr(last, dot + 1);
+            ref := left(ref, length(ref) - length(last)) || left(last, dot - 1);
+        END IF;
+    END IF;
+
+    segments := CASE WHEN left(ref, 1) = '/' THEN '{}'::text[] ELSE COALESCE(graph_ref_target.scope_path, '{}'::text[]) END;
+    FOREACH part IN ARRAY string_to_array(ref, '/') LOOP
+        IF part IN ('', '.') THEN
+            CONTINUE;
+        ELSIF part = '..' THEN
+            IF cardinality(segments) = 0 THEN
+                PERFORM errors.raise_error('GRAPH_REF_ABOVE_ROOT', jsonb_build_object('ref', graph_ref_target.value ->> 'ref'), 'public');
+            END IF;
+            segments := segments[1:cardinality(segments) - 1];
+        ELSE
+            segments := segments || part;
+        END IF;
+    END LOOP;
+
+    RETURN jsonb_build_object('path', to_jsonb(segments), 'prop', prop);
+END;
+$EOFCODE$ LANGUAGE plpgsql STABLE;
+
+CREATE FUNCTION function_resolution.graph_type_parts(
+  type text
+) RETURNS text[] AS $EOFCODE$
+    SELECT CASE
+        WHEN position(':' IN graph_type_parts.type) > 0 THEN
+            ARRAY[split_part(graph_type_parts.type, ':', 1), substr(graph_type_parts.type, position(':' IN graph_type_parts.type) + 1)]
+        ELSE ARRAY['core', graph_type_parts.type]
+    END;
+$EOFCODE$ LANGUAGE sql IMMUTABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_type_parts(text) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_resolve_value(
+  value jsonb,
+  scope jsonb,
+  nodes jsonb,
+  outputs jsonb,
+  chain text[] DEFAULT '{}'
+) RETURNS jsonb AS $EOFCODE$
+DECLARE
+    scope_path text[] := ARRAY(SELECT jsonb_array_elements_text(COALESCE(graph_resolve_value.scope -> 'path', '[]'::jsonb)));
+    target jsonb := function_resolution.graph_ref_target(scope_path, graph_resolve_value.value);
+    path text[];
+    name text;
+    prop text;
+    key text;
+    output jsonb;
+BEGIN
+    IF target IS NULL THEN
+        RETURN jsonb_build_object('ready', true, 'value', graph_resolve_value.value);
+    END IF;
+
+    path := ARRAY(SELECT jsonb_array_elements_text(target -> 'path'));
+    name := path[cardinality(path)];
+    prop := target ->> 'prop';
+    key := '/' || array_to_string(path, '/') || COALESCE('.' || prop, '');
+
+    IF name IS NOT NULL AND path[1:cardinality(path) - 1] = scope_path AND graph_resolve_value.nodes ? name THEN
+        IF prop IS NOT NULL THEN
+            IF key = ANY (graph_resolve_value.chain) THEN
+                PERFORM errors.raise_error('GRAPH_REF_CYCLE', jsonb_build_object('ref', graph_resolve_value.value ->> 'ref'), 'public');
+            END IF;
+            SELECT p.value -> 'value' INTO output
+            FROM jsonb_array_elements(graph_resolve_value.nodes -> name -> 'props') AS p
+            WHERE p.value ->> 'name' = prop
+            LIMIT 1;
+            IF output IS NULL THEN
+                RETURN jsonb_build_object('ready', true);
+            END IF;
+            RETURN function_resolution.graph_resolve_value(output, graph_resolve_value.scope, graph_resolve_value.nodes, graph_resolve_value.outputs, graph_resolve_value.chain || key);
+        END IF;
+        output := graph_resolve_value.outputs -> name;
+        IF output IS NULL OR jsonb_typeof(output) <> 'object' THEN
+            RETURN jsonb_build_object('ready', false);
+        END IF;
+        IF output ? 'value' THEN
+            RETURN jsonb_build_object('ready', true, 'value', output -> 'value');
+        END IF;
+        RETURN jsonb_build_object('ready', true)
+            || COALESCE((SELECT jsonb_build_object('value', e.value) FROM jsonb_each(output) AS e LIMIT 1), '{}'::jsonb);
+    END IF;
+
+    IF graph_resolve_value.scope -> 'values' ? key THEN
+        RETURN graph_resolve_value.scope -> 'values' -> key;
+    END IF;
+
+    PERFORM errors.raise_error('GRAPH_REF_NOT_FOUND', jsonb_build_object('ref', graph_resolve_value.value ->> 'ref', 'scope', '/' || array_to_string(scope_path, '/')), 'public');
+END;
+$EOFCODE$ LANGUAGE plpgsql STABLE;
+
+CREATE FUNCTION function_resolution.graph_resolve_props(
+  props jsonb,
+  scope jsonb,
+  nodes jsonb,
+  outputs jsonb
+) RETURNS jsonb AS $EOFCODE$
+DECLARE
+    prop jsonb;
+    resolved jsonb;
+    resolved_props jsonb := '[]'::jsonb;
+BEGIN
+    IF jsonb_typeof(graph_resolve_props.props) IS DISTINCT FROM 'array' THEN
+        RETURN jsonb_build_object('ready', true, 'props', '[]'::jsonb);
+    END IF;
+    FOR prop IN SELECT p.value FROM jsonb_array_elements(graph_resolve_props.props) AS p WHERE p.value ? 'value' LOOP
+        resolved := function_resolution.graph_resolve_value(prop -> 'value', graph_resolve_props.scope, graph_resolve_props.nodes, graph_resolve_props.outputs);
+        IF NOT (resolved -> 'ready')::boolean THEN
+            RETURN jsonb_build_object('ready', false);
+        END IF;
+        IF resolved ? 'value' THEN
+            resolved_props := resolved_props || jsonb_build_array(prop || jsonb_build_object('value', resolved -> 'value'));
+        END IF;
+    END LOOP;
+    RETURN jsonb_build_object('ready', true, 'props', resolved_props);
+END;
+$EOFCODE$ LANGUAGE plpgsql STABLE;
+
+CREATE FUNCTION function_resolution.graph_scope_values(
+  inner_nodes jsonb,
+  inner_path text[],
+  subnet_path text[],
+  scope jsonb,
+  nodes jsonb,
+  outputs jsonb
+) RETURNS jsonb AS $EOFCODE$
+DECLARE
+    node jsonb;
+    prop jsonb;
+    target jsonb;
+    path text[];
+    key text;
+    resolved jsonb;
+    captured jsonb := '{}'::jsonb;
+BEGIN
+    IF jsonb_typeof(graph_scope_values.inner_nodes) IS DISTINCT FROM 'array' THEN
+        RETURN jsonb_build_object('ready', true, 'values', captured);
+    END IF;
+    FOR node IN SELECT n.value FROM jsonb_array_elements(graph_scope_values.inner_nodes) AS n LOOP
+        IF jsonb_typeof(node -> 'props') = 'array' THEN
+            FOR prop IN SELECT p.value FROM jsonb_array_elements(node -> 'props') AS p LOOP
+                target := function_resolution.graph_ref_target(graph_scope_values.inner_path, prop -> 'value');
+                IF target IS NULL THEN
+                    CONTINUE;
+                END IF;
+                path := ARRAY(SELECT jsonb_array_elements_text(target -> 'path'));
+                IF path[1:cardinality(graph_scope_values.subnet_path)] = graph_scope_values.subnet_path
+                    AND cardinality(path) > cardinality(graph_scope_values.subnet_path) THEN
+                    CONTINUE;
+                END IF;
+                key := '/' || array_to_string(path, '/') || COALESCE('.' || (target ->> 'prop'), '');
+                resolved := function_resolution.graph_resolve_value(jsonb_build_object('ref', key), graph_scope_values.scope, graph_scope_values.nodes, graph_scope_values.outputs);
+                IF NOT (resolved -> 'ready')::boolean THEN
+                    RETURN jsonb_build_object('ready', false);
+                END IF;
+                captured := captured || jsonb_build_object(key, resolved);
+            END LOOP;
+        END IF;
+        IF node ? 'nodes' THEN
+            resolved := function_resolution.graph_scope_values(node -> 'nodes', graph_scope_values.inner_path || (node ->> 'name'), graph_scope_values.subnet_path, graph_scope_values.scope, graph_scope_values.nodes, graph_scope_values.outputs);
+            IF NOT (resolved -> 'ready')::boolean THEN
+                RETURN jsonb_build_object('ready', false);
+            END IF;
+            captured := captured || (resolved -> 'values');
+        END IF;
+    END LOOP;
+    RETURN jsonb_build_object('ready', true, 'values', captured);
+END;
+$EOFCODE$ LANGUAGE plpgsql STABLE;
+
+CREATE FUNCTION function_resolution.graph_child_bindings(
+  node jsonb,
+  definition jsonb,
+  scope jsonb,
+  nodes jsonb,
+  outputs jsonb
+) RETURNS jsonb AS $EOFCODE$
+DECLARE
+    resolved jsonb;
+    props jsonb;
+    path text[];
+BEGIN
+    resolved := function_resolution.graph_resolve_props(graph_child_bindings.node -> 'props', graph_child_bindings.scope, graph_child_bindings.nodes, graph_child_bindings.outputs);
+    IF NOT (resolved -> 'ready')::boolean THEN
+        RETURN resolved;
+    END IF;
+    SELECT COALESCE(jsonb_object_agg(p.value ->> 'name', p.value -> 'value'), '{}'::jsonb) INTO props
+    FROM jsonb_array_elements(resolved -> 'props') AS p;
+
+    IF graph_child_bindings.node ->> 'type' <> 'subnet' THEN
+        RETURN jsonb_build_object(
+            'ready', true,
+            'props', COALESCE((
+                SELECT jsonb_object_agg(d.value ->> 'name', d.value -> 'default')
+                FROM jsonb_array_elements(graph_child_bindings.definition -> 'props') AS d
+                WHERE jsonb_typeof(graph_child_bindings.definition -> 'props') = 'array' AND d.value ? 'default'
+            ), '{}'::jsonb) || props,
+            'scope', jsonb_build_object('context', COALESCE(graph_child_bindings.definition -> 'graph' -> 'context', graph_child_bindings.definition -> 'context'))
+        );
+    END IF;
+
+    path := ARRAY(SELECT jsonb_array_elements_text(COALESCE(graph_child_bindings.scope -> 'path', '[]'::jsonb))) || (graph_child_bindings.node ->> 'name');
+    resolved := function_resolution.graph_scope_values(graph_child_bindings.definition -> 'graph' -> 'nodes', path, path, graph_child_bindings.scope, graph_child_bindings.nodes, graph_child_bindings.outputs);
+    IF NOT (resolved -> 'ready')::boolean THEN
+        RETURN resolved;
+    END IF;
+    RETURN jsonb_build_object('ready', true, 'props', props, 'scope', jsonb_build_object(
+        'path', to_jsonb(path),
+        'values', resolved -> 'values',
+        'context', COALESCE(graph_child_bindings.node ->> 'context', graph_child_bindings.scope ->> 'context')
+    ));
+END;
+$EOFCODE$ LANGUAGE plpgsql STABLE;
+
+CREATE FUNCTION function_resolution.graph_definition_key(
+  definition jsonb
+) RETURNS text AS $EOFCODE$
+    SELECT (graph_definition_key.definition ->> 'context') || ':' || (graph_definition_key.definition ->> 'category') || ':' || (graph_definition_key.definition ->> 'name');
+$EOFCODE$ LANGUAGE sql IMMUTABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_definition_key(jsonb) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_definition(
+  definitions jsonb,
+  node jsonb,
+  scope jsonb,
+  context text
+) RETURNS jsonb AS $EOFCODE$
+    SELECT d.value
+    FROM jsonb_array_elements(graph_definition.definitions) AS d
+    WHERE function_resolution.graph_definition_key(d.value) =
+        COALESCE(graph_definition.node ->> 'context', graph_definition.scope ->> 'context', graph_definition.context)
+        || ':' || array_to_string(function_resolution.graph_type_parts(graph_definition.node ->> 'type'), ':')
+    LIMIT 1;
+$EOFCODE$ LANGUAGE sql IMMUTABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_definition(jsonb, jsonb, jsonb, text) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_with_definitions(
+  graph jsonb,
+  definitions jsonb
+) RETURNS jsonb AS $EOFCODE$
+    SELECT graph_with_definitions.graph || jsonb_build_object('definitions', COALESCE((
+        SELECT jsonb_agg(d.value ORDER BY d.own, d.ordinality)
+        FROM (
+            SELECT o.value, o.ordinality, false AS own
+            FROM jsonb_array_elements(graph_with_definitions.definitions) WITH ORDINALITY AS o
+            WHERE function_resolution.graph_definition_key(o.value) NOT IN (
+                SELECT function_resolution.graph_definition_key(i.value)
+                FROM jsonb_array_elements(COALESCE(graph_with_definitions.graph -> 'definitions', '[]'::jsonb)) AS i
+            )
+            UNION ALL
+            SELECT i.value, i.ordinality, true
+            FROM jsonb_array_elements(COALESCE(graph_with_definitions.graph -> 'definitions', '[]'::jsonb)) WITH ORDINALITY AS i
+        ) AS d
+    ), '[]'::jsonb));
+$EOFCODE$ LANGUAGE sql IMMUTABLE;
+
+CREATE FUNCTION function_resolution.graph_definitions(
+  graph jsonb
+) RETURNS jsonb AS $EOFCODE$
+DECLARE
+    definitions jsonb := '[]'::jsonb;
+    item jsonb;
+    duplicate text;
+BEGIN
+    FOR item IN SELECT d.value FROM jsonb_array_elements(COALESCE(graph_definitions.graph -> 'definitions', '[]'::jsonb)) AS d LOOP
+        IF EXISTS (
+            SELECT 1 FROM unnest(ARRAY['context', 'category', 'name']) AS part
+            WHERE COALESCE(item ->> part, '') !~ '^[^:/\s]+$'
+        ) THEN
+            PERFORM errors.raise_error('GRAPH_DEFINITION_INVALID', jsonb_build_object(
+                'context', item -> 'context', 'category', item -> 'category', 'name', item -> 'name'
+            ), 'public');
+        END IF;
+        definitions := definitions
+            || jsonb_build_array(CASE WHEN item ? 'graph' THEN item || jsonb_build_object('graph', (item -> 'graph') - 'definitions') ELSE item END)
+            || function_resolution.graph_definitions(COALESCE(item -> 'graph', '{}'::jsonb));
+    END LOOP;
+
+    SELECT COALESCE(jsonb_agg(d.value ORDER BY d.first), '[]'::jsonb) INTO definitions
+    FROM (
+        SELECT e.value, min(e.ordinality) AS first
+        FROM jsonb_array_elements(definitions) WITH ORDINALITY AS e
+        GROUP BY e.value
+    ) AS d;
+
+    SELECT function_resolution.graph_definition_key(d.value) INTO duplicate
+    FROM jsonb_array_elements(definitions) AS d
+    GROUP BY 1
+    HAVING count(*) > 1
+    LIMIT 1;
+    IF duplicate IS NOT NULL THEN
+        PERFORM errors.raise_error('GRAPH_DEFINITION_DUPLICATE', jsonb_build_object('definition', duplicate), 'public');
+    END IF;
+
+    RETURN definitions;
+END;
+$EOFCODE$ LANGUAGE plpgsql STABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_definitions(jsonb) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_assert_types(
+  graph jsonb
+) RETURNS void AS $EOFCODE$
+DECLARE
+    item jsonb;
+BEGIN
+    IF graph_assert_types.graph ? 'context' AND COALESCE(graph_assert_types.graph ->> 'context', '') !~ '^[^:/\s]+$' THEN
+        PERFORM errors.raise_error('GRAPH_CONTEXT_INVALID', jsonb_build_object('context', graph_assert_types.graph -> 'context'), 'public');
+    END IF;
+
+    FOR item IN SELECT n.value FROM jsonb_array_elements(COALESCE(graph_assert_types.graph -> 'nodes', '[]'::jsonb)) AS n LOOP
+        IF COALESCE(item ->> 'type', '') !~ '^[^:/\s]+(:[^:/\s]+)?$' THEN
+            PERFORM errors.raise_error('GRAPH_TYPE_INVALID', jsonb_build_object('node', item -> 'name', 'type', item -> 'type'), 'public');
+        END IF;
+        PERFORM function_resolution.graph_assert_types(item - 'definitions');
+    END LOOP;
+
+    FOR item IN SELECT d.value FROM jsonb_array_elements(COALESCE(graph_assert_types.graph -> 'definitions', '[]'::jsonb)) AS d LOOP
+        PERFORM function_resolution.graph_assert_types(COALESCE(item -> 'graph', '{}'::jsonb));
+    END LOOP;
+END;
+$EOFCODE$ LANGUAGE plpgsql STABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_assert_types(jsonb) TO authenticated;

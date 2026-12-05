@@ -67,6 +67,8 @@ CREATE TABLE metaschema_modules_public.memberships_module (
 
     actor_mask_check text NOT NULL DEFAULT '',
     actor_perm_check text NOT NULL DEFAULT '',
+    active_app_membership_function text,
+    app_membership_auto_approves_function text,
     entity_ids_by_mask text NULL,
     entity_ids_by_perm text NULL,
     entity_ids_function text NULL,

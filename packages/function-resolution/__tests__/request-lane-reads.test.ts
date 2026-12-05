@@ -162,6 +162,16 @@ describe('request-lane resolution reads', () => {
     await pg.afterEach();
   });
 
+  it('names the required app memberships module when checkout checks a database without one', async () => {
+    db.setContext({
+      role: 'authenticated',
+      'jwt.claims.database_id': TENANT_DB,
+      'jwt.claims.principal_id': OTHER_DB
+    });
+    await expect(db.query('SELECT * FROM function_resolution.app_membership_checkout()'))
+      .rejects.toThrow('APP_MEMBERSHIPS_MODULE_REQUIRED');
+  });
+
   describe.each(['anonymous', 'authenticated'])('as %s', (role) => {
     it('reads only its own database storage modules, configuration only', async () => {
       db.setContext({ role, 'jwt.claims.database_id': TENANT_DB });
