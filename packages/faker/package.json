@@ -1,6 +1,6 @@
 {
   "name": "@pgpm/faker",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Fake data generation utilities for testing and development",
   "author": "Dan Lynch <pyramation@gmail.com>",
   "contributors": [

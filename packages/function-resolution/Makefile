@@ -1,5 +1,5 @@
 EXTENSION = pgpm-function-resolution
-DATA = sql/pgpm-function-resolution--1.1.1.sql
+DATA = sql/pgpm-function-resolution--1.1.2.sql
 
 PG_CONFIG = pg_config
 PGXS := $(shell $(PG_CONFIG) --pgxs)
