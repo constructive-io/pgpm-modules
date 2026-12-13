@@ -6,7 +6,7 @@ BEGIN;
 
 -- resolve_ports: the declared ports of the function definition a task
 -- identifier resolves to, in the shape of a graph NodeDefinition
--- ({name, inputs, outputs}), or NULL when the scope chain has no definition.
+-- ({name, inputs, outputs, props}), or NULL when the scope chain has no definition.
 --
 -- This is the graph engine's registry fallback for branch semantics
 -- (constructive-planning#1770, #2461 B2): a graph that wires a registered
@@ -29,7 +29,8 @@ BEGIN
     SELECT jsonb_build_object(
         'name', c.task_identifier,
         'inputs', c.inputs,
-        'outputs', c.outputs
+        'outputs', c.outputs,
+        'props', c.props
     )
     INTO v_definition
     FROM function_resolution.resolve(

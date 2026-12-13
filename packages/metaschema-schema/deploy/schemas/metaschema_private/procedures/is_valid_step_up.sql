@@ -10,9 +10,9 @@ BEGIN;
 -- Keys must be INSERT, UPDATE, or DELETE.
 -- Values must be one of:
 --   - true (default step-up type)
---   - a type string: 'password', 'mfa', 'password_or_mfa', 'fresh_auth'
+--   - a type string that names an attribute, written as a lowercase identifier
 --   - an object with keys from {type, min_age, min_age_lookup, conditions}:
---       type    (optional): 'password', 'mfa', 'password_or_mfa', 'fresh_auth'
+--       type    (optional)   an attribute name, as for a type string
 --       min_age (optional): a positive interval string (e.g. '6 hours');
 --                           the guard only fires for rows older than this.
 --                           Not allowed for INSERT (new rows have no age).
@@ -44,7 +44,7 @@ BEGIN;
 --                           sessionless writes skip it.
 --       owner_field (optional): column name; the guard fires only when that
 --                           column of the row is jwt_public.current_user_id().
---       human_only (optional): boolean; when true the trigger body refuses a
+--       no_principal (optional): boolean; when true the trigger body refuses a
 --                           principal caller (jwt.claims.principal_id set and
 --                           distinct from the human's user_id) before it calls
 --                           require_step_up, which a bypass_step_up principal
@@ -66,6 +66,12 @@ BEGIN;
 --     differing posture. Names are unique lowercase snake_case; at most one
 --     element is unnamed (the verb's default guard, keeping its historical
 --     trigger name).
+
+-- Which attributes exist is not checked here. They are rows of the private
+-- step_up_attributes table, written per database and editable afterwards,
+-- which this immutable check cannot read. A well-shaped type that names no
+-- row is therefore stored, and require_step_up refuses it with
+-- STEP_UP_INVALID_TYPE when the guard runs.
 
 -- Shape validator for the conditions tree accepted by the declarative
 -- step_up field. Mirrors the grammar of
@@ -282,8 +288,8 @@ DECLARE
     -- allow_system validation (system-role exemption)
     v_allow_system jsonb;
 
-    -- human_only validation (principal-caller refusal)
-    v_human_only jsonb;
+    -- no_principal validation (principal-caller refusal)
+    v_no_principal jsonb;
 
     -- only_authenticated validation (user-claim requirement)
     v_only_authenticated jsonb;
@@ -351,7 +357,7 @@ BEGIN
                 RETURN false;
             END IF;
         ELSIF jsonb_typeof(v_value) = 'string' THEN
-            IF v_value #>> '{}' NOT IN ('password', 'mfa', 'fresh_auth', 'password_or_mfa') THEN
+            IF v_value #>> '{}' !~ '^[a-z][a-z0-9_]*$' THEN
                 RETURN false;
             END IF;
         ELSIF jsonb_typeof(v_value) = 'object' THEN
@@ -360,7 +366,7 @@ BEGIN
             END IF;
 
             FOR v_obj_key IN SELECT key FROM jsonb_each(v_value) LOOP
-                IF v_obj_key NOT IN ('type', 'min_age', 'min_age_lookup', 'min_age_anchor', 'min_age_unless', 'allow_system', 'human_only', 'only_authenticated', 'owner_field', 'conditions', 'related_conditions') THEN
+                IF v_obj_key NOT IN ('type', 'min_age', 'min_age_lookup', 'min_age_anchor', 'min_age_unless', 'allow_system', 'no_principal', 'only_authenticated', 'owner_field', 'conditions', 'related_conditions') THEN
                     RETURN false;
                 END IF;
             END LOOP;
@@ -368,7 +374,7 @@ BEGIN
             v_type := v_value -> 'type';
             IF v_type IS NOT NULL THEN
                 IF jsonb_typeof(v_type) != 'string'
-                   OR v_type #>> '{}' NOT IN ('password', 'mfa', 'fresh_auth', 'password_or_mfa') THEN
+                   OR v_type #>> '{}' !~ '^[a-z][a-z0-9_]*$' THEN
                     RETURN false;
                 END IF;
             END IF;
@@ -497,9 +503,9 @@ BEGIN
                 END IF;
             END IF;
 
-            v_human_only := v_value -> 'human_only';
-            IF v_human_only IS NOT NULL THEN
-                IF jsonb_typeof(v_human_only) != 'boolean' THEN
+            v_no_principal := v_value -> 'no_principal';
+            IF v_no_principal IS NOT NULL THEN
+                IF jsonb_typeof(v_no_principal) != 'boolean' THEN
                     RETURN false;
                 END IF;
             END IF;

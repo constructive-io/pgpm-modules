@@ -2,6 +2,6 @@
 
 BEGIN;
 
-DROP FUNCTION function_resolution.graph_child_bindings(jsonb, jsonb, jsonb, jsonb, jsonb);
+DROP FUNCTION function_resolution.graph_child_bindings(jsonb, jsonb, jsonb, jsonb, jsonb, text, jsonb, jsonb);
 
 COMMIT;

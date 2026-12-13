@@ -13,7 +13,8 @@ BEGIN;
 -- empty or containing ':', '/' or whitespace: ':' joins a category to a name
 -- in a node type and '/' separates the names in a node path. The same
 -- definition met twice is kept once; two different definitions with one
--- identity are an error.
+-- identity are an error. The 'core' category belongs to the format's own
+-- structural types, so no definition may be in it.
 CREATE FUNCTION function_resolution.graph_definitions(
     graph jsonb
 ) RETURNS jsonb AS $$
@@ -26,7 +27,7 @@ BEGIN
         IF EXISTS (
             SELECT 1 FROM unnest(ARRAY['context', 'category', 'name']) AS part
             WHERE COALESCE(item ->> part, '') !~ '^[^:/\s]+$'
-        ) THEN
+        ) OR item ->> 'category' = 'core' THEN
             PERFORM errors.raise_error('GRAPH_DEFINITION_INVALID', jsonb_build_object(
                 'context', item -> 'context', 'category', item -> 'category', 'name', item -> 'name'
             ), 'public');

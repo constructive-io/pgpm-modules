@@ -11,10 +11,13 @@ BEGIN;
 -- node holding the prop ('./prop_rate' is a sibling, '../prop_rate' is one
 -- scope up); a '.prop' suffix names one prop of the target ('/camera.focus').
 -- Returns {"path": [segments...], "prop": name | null}, or NULL when the value
--- is not a reference. A reference that climbs above the root raises.
+-- is not a reference. A reference that climbs above the root raises; with
+-- `strict` off it is NULL instead, for a caller that only asks what a
+-- reference reads inside the graph it was given.
 CREATE FUNCTION function_resolution.graph_ref_target(
     scope_path text[],
-    value jsonb
+    value jsonb,
+    strict boolean DEFAULT true
 ) RETURNS jsonb AS $$
 DECLARE
     ref text;
@@ -46,6 +49,9 @@ BEGIN
             CONTINUE;
         ELSIF part = '..' THEN
             IF cardinality(segments) = 0 THEN
+                IF NOT graph_ref_target.strict THEN
+                    RETURN NULL;
+                END IF;
                 PERFORM errors.raise_error('GRAPH_REF_ABOVE_ROOT', jsonb_build_object('ref', graph_ref_target.value ->> 'ref'), 'public');
             END IF;
             segments := segments[1:cardinality(segments) - 1];
@@ -57,5 +63,8 @@ BEGIN
     RETURN jsonb_build_object('path', to_jsonb(segments), 'prop', prop);
 END;
 $$ LANGUAGE plpgsql STABLE;
+
+-- Pure: reads only its arguments. Validating a graph runs as the caller.
+GRANT EXECUTE ON FUNCTION function_resolution.graph_ref_target(text[], jsonb, boolean) TO authenticated;
 
 COMMIT;

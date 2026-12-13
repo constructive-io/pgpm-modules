@@ -48,7 +48,7 @@ exports[`flow-graph creates a deeply nested subgraph (subnet within subnet) 1`] 
           "value": "value"
         }
       ],
-      "type": "graphInput"
+      "type": "core:graphInput"
     },
     {
       "meta": {
@@ -66,7 +66,7 @@ exports[`flow-graph creates a deeply nested subgraph (subnet within subnet) 1`] 
           "value": "final"
         }
       ],
-      "type": "graphOutput"
+      "type": "core:graphOutput"
     },
     {
       "edges": [
@@ -119,7 +119,7 @@ exports[`flow-graph creates a deeply nested subgraph (subnet within subnet) 1`] 
               "value": "input"
             }
           ],
-          "type": "graphInput"
+          "type": "core:graphInput"
         },
         {
           "meta": {
@@ -137,7 +137,7 @@ exports[`flow-graph creates a deeply nested subgraph (subnet within subnet) 1`] 
               "value": "output"
             }
           ],
-          "type": "graphOutput"
+          "type": "core:graphOutput"
         },
         {
           "meta": {
@@ -159,7 +159,7 @@ exports[`flow-graph creates a deeply nested subgraph (subnet within subnet) 1`] 
               "value": "iterations"
             }
           ],
-          "type": "graphProp"
+          "type": "core:graphProp"
         },
         {
           "edges": [
@@ -212,7 +212,7 @@ exports[`flow-graph creates a deeply nested subgraph (subnet within subnet) 1`] 
                   "value": "data"
                 }
               ],
-              "type": "graphInput"
+              "type": "core:graphInput"
             },
             {
               "meta": {
@@ -245,7 +245,7 @@ exports[`flow-graph creates a deeply nested subgraph (subnet within subnet) 1`] 
                   "value": "result"
                 }
               ],
-              "type": "graphOutput"
+              "type": "core:graphOutput"
             },
             {
               "meta": {
@@ -267,7 +267,7 @@ exports[`flow-graph creates a deeply nested subgraph (subnet within subnet) 1`] 
                   "value": "factor"
                 }
               ],
-              "type": "graphProp"
+              "type": "core:graphProp"
             }
           ],
           "outputs": [
@@ -283,7 +283,7 @@ exports[`flow-graph creates a deeply nested subgraph (subnet within subnet) 1`] 
               "type": "number"
             }
           ],
-          "type": "subnet"
+          "type": "core:subnet"
         }
       ],
       "outputs": [
@@ -299,7 +299,7 @@ exports[`flow-graph creates a deeply nested subgraph (subnet within subnet) 1`] 
           "type": "number"
         }
       ],
-      "type": "subnet"
+      "type": "core:subnet"
     }
   ],
   "outputs": [
@@ -441,7 +441,7 @@ exports[`flow-graph creates a graph with multiple subnets and shared properties 
               "value": "a"
             }
           ],
-          "type": "graphInput"
+          "type": "core:graphInput"
         },
         {
           "meta": {
@@ -459,7 +459,7 @@ exports[`flow-graph creates a graph with multiple subnets and shared properties 
               "value": "b"
             }
           ],
-          "type": "graphInput"
+          "type": "core:graphInput"
         },
         {
           "meta": {
@@ -477,7 +477,7 @@ exports[`flow-graph creates a graph with multiple subnets and shared properties 
               "value": "sum"
             }
           ],
-          "type": "graphOutput"
+          "type": "core:graphOutput"
         }
       ],
       "outputs": [
@@ -487,7 +487,7 @@ exports[`flow-graph creates a graph with multiple subnets and shared properties 
         }
       ],
       "properties": [],
-      "type": "subnet"
+      "type": "core:subnet"
     },
     {
       "meta": {
@@ -505,7 +505,7 @@ exports[`flow-graph creates a graph with multiple subnets and shared properties 
           "value": "x"
         }
       ],
-      "type": "graphInput"
+      "type": "core:graphInput"
     },
     {
       "meta": {
@@ -523,7 +523,7 @@ exports[`flow-graph creates a graph with multiple subnets and shared properties 
           "value": "y"
         }
       ],
-      "type": "graphInput"
+      "type": "core:graphInput"
     },
     {
       "meta": {
@@ -541,7 +541,7 @@ exports[`flow-graph creates a graph with multiple subnets and shared properties 
           "value": "result"
         }
       ],
-      "type": "graphOutput"
+      "type": "core:graphOutput"
     },
     {
       "meta": {
@@ -563,7 +563,7 @@ exports[`flow-graph creates a graph with multiple subnets and shared properties 
           "value": "precision"
         }
       ],
-      "type": "graphProp"
+      "type": "core:graphProp"
     },
     {
       "edges": [
@@ -616,7 +616,7 @@ exports[`flow-graph creates a graph with multiple subnets and shared properties 
               "value": "value"
             }
           ],
-          "type": "graphInput"
+          "type": "core:graphInput"
         },
         {
           "meta": {
@@ -634,7 +634,7 @@ exports[`flow-graph creates a graph with multiple subnets and shared properties 
               "value": "rounded"
             }
           ],
-          "type": "graphOutput"
+          "type": "core:graphOutput"
         },
         {
           "meta": {
@@ -656,7 +656,7 @@ exports[`flow-graph creates a graph with multiple subnets and shared properties 
               "value": "decimals"
             }
           ],
-          "type": "graphProp"
+          "type": "core:graphProp"
         },
         {
           "meta": {
@@ -687,7 +687,7 @@ exports[`flow-graph creates a graph with multiple subnets and shared properties 
           "type": "number"
         }
       ],
-      "type": "subnet"
+      "type": "core:subnet"
     }
   ],
   "outputs": [
@@ -754,7 +754,7 @@ exports[`flow-graph creates a nested subgraph with boundary nodes and properties
           "value": "data"
         }
       ],
-      "type": "graphInput"
+      "type": "core:graphInput"
     },
     {
       "meta": {
@@ -772,7 +772,7 @@ exports[`flow-graph creates a nested subgraph with boundary nodes and properties
           "value": "processed"
         }
       ],
-      "type": "graphOutput"
+      "type": "core:graphOutput"
     },
     {
       "edges": [
@@ -835,7 +835,7 @@ exports[`flow-graph creates a nested subgraph with boundary nodes and properties
               "value": "x"
             }
           ],
-          "type": "graphInput"
+          "type": "core:graphInput"
         },
         {
           "meta": {
@@ -861,7 +861,7 @@ exports[`flow-graph creates a nested subgraph with boundary nodes and properties
               "value": "result"
             }
           ],
-          "type": "graphOutput"
+          "type": "core:graphOutput"
         },
         {
           "meta": {
@@ -883,7 +883,7 @@ exports[`flow-graph creates a nested subgraph with boundary nodes and properties
               "value": "mode"
             }
           ],
-          "type": "graphProp"
+          "type": "core:graphProp"
         },
         {
           "meta": {
@@ -914,7 +914,7 @@ exports[`flow-graph creates a nested subgraph with boundary nodes and properties
           "type": "string"
         }
       ],
-      "type": "subnet"
+      "type": "core:subnet"
     },
     {
       "meta": {
@@ -936,7 +936,7 @@ exports[`flow-graph creates a nested subgraph with boundary nodes and properties
           "value": "scale"
         }
       ],
-      "type": "graphProp"
+      "type": "core:graphProp"
     }
   ],
   "outputs": [
@@ -1025,7 +1025,7 @@ exports[`flow-graph creates a simple math graph with derived ports 1`] = `
           "value": "a"
         }
       ],
-      "type": "graphInput"
+      "type": "core:graphInput"
     },
     {
       "meta": {
@@ -1043,7 +1043,7 @@ exports[`flow-graph creates a simple math graph with derived ports 1`] = `
           "value": "b"
         }
       ],
-      "type": "graphInput"
+      "type": "core:graphInput"
     },
     {
       "meta": {
@@ -1061,7 +1061,7 @@ exports[`flow-graph creates a simple math graph with derived ports 1`] = `
           "value": "result"
         }
       ],
-      "type": "graphOutput"
+      "type": "core:graphOutput"
     }
   ],
   "outputs": [

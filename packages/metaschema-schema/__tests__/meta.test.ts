@@ -225,4 +225,74 @@ describe('metaschema_schema functionality', () => {
       ).rejects.toThrow(/trigger_customer_attachment_shape/);
     });
   });
+
+  describe('the step_up field on a table', () => {
+    let database_id: string;
+    let schema_id: string;
+
+    beforeEach(async () => {
+      const owner_id = '07281002-1699-4762-57e3-ab1b92243120';
+      ({ id: database_id } = await pg.one(
+        `INSERT INTO metaschema_public.database (owner_id, name)
+         VALUES ($1, $2) RETURNING id`,
+        [owner_id, 'step-up-db']
+      ));
+      ({ id: schema_id } = await pg.one(
+        `INSERT INTO metaschema_public.schema (database_id, name, schema_name)
+         VALUES ($1, $2, $3) RETURNING id`,
+        [database_id, 'app_public', 'step_up_test_app_public']
+      ));
+    });
+
+    const isValid = async (step_up: object) => {
+      const { valid } = await pg.one<{ valid: boolean }>(
+        `SELECT metaschema_private.is_valid_step_up($1::jsonb) AS valid`,
+        [JSON.stringify(step_up)]
+      );
+      return valid;
+    };
+
+    const insertTable = (name: string, step_up: object) =>
+      pg.one(
+        `INSERT INTO metaschema_public.table (database_id, schema_id, name, step_up)
+         VALUES ($1, $2, $3, $4::jsonb) RETURNING id`,
+        [database_id, schema_id, name, JSON.stringify(step_up)]
+      );
+
+    // An attribute is a row of the database's step_up_attributes. A type is
+    // checked for its shape here, and the guard refuses a name without a row.
+    it.each(['password', 'mfa', 'password_or_mfa', 'fresh_auth', 'human', 'sms_otp'])(
+      'accepts %s as a type',
+      async (attribute) => {
+        expect(await isValid({ DELETE: attribute })).toBe(true);
+        expect(await isValid({ DELETE: { type: attribute, min_age: '6 hours' } })).toBe(true);
+      }
+    );
+
+    it.each(['Human', 'MFA', '9lives', 'mfa-2', 'm fa', ''])(
+      'refuses %p as a type, which is not a lowercase identifier',
+      async (attribute) => {
+        expect(await isValid({ DELETE: attribute })).toBe(false);
+        expect(await isValid({ DELETE: { type: attribute } })).toBe(false);
+      }
+    );
+
+    it('refuses a table row whose type is not a lowercase identifier', async () => {
+      await expect(insertTable('bad_type', { DELETE: 'Human' })).rejects.toThrow(/table_step_up_check/);
+    });
+
+    it('stores a table row whose type names an attribute no row holds', async () => {
+      await expect(insertTable('new_attribute', { DELETE: 'human' })).resolves.toEqual(
+        expect.objectContaining({ id: expect.any(String) })
+      );
+    });
+
+    // The option is renamed in place, with no alias. It never checked for a
+    // person. It checks that the caller is not an API key or an agent.
+    it('takes no_principal as a boolean, and refuses the name it replaced', async () => {
+      expect(await isValid({ DELETE: { no_principal: true } })).toBe(true);
+      expect(await isValid({ DELETE: { no_principal: 'yes' } })).toBe(false);
+      expect(await isValid({ DELETE: { human_only: true } })).toBe(false);
+    });
+  });
 });

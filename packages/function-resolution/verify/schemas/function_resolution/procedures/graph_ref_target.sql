@@ -2,6 +2,6 @@
 
 BEGIN;
 
-SELECT assert_function('function_resolution.graph_ref_target(text[], jsonb)'::regprocedure);
+SELECT assert_function('function_resolution.graph_ref_target(text[], jsonb, boolean)'::regprocedure);
 
 ROLLBACK;

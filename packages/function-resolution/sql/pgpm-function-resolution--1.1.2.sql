@@ -4929,7 +4929,8 @@ BEGIN
     SELECT jsonb_build_object(
         'name', c.task_identifier,
         'inputs', c.inputs,
-        'outputs', c.outputs
+        'outputs', c.outputs,
+        'props', c.props
     )
     INTO v_definition
     FROM function_resolution.resolve(
@@ -5070,7 +5071,8 @@ GRANT EXECUTE ON FUNCTION function_resolution.app_membership_checkout() TO authe
 
 CREATE FUNCTION function_resolution.graph_ref_target(
   scope_path text[],
-  value jsonb
+  value jsonb,
+  strict boolean DEFAULT true
 ) RETURNS jsonb AS $EOFCODE$
 DECLARE
     ref text;
@@ -5102,6 +5104,9 @@ BEGIN
             CONTINUE;
         ELSIF part = '..' THEN
             IF cardinality(segments) = 0 THEN
+                IF NOT graph_ref_target.strict THEN
+                    RETURN NULL;
+                END IF;
                 PERFORM errors.raise_error('GRAPH_REF_ABOVE_ROOT', jsonb_build_object('ref', graph_ref_target.value ->> 'ref'), 'public');
             END IF;
             segments := segments[1:cardinality(segments) - 1];
@@ -5114,17 +5119,32 @@ BEGIN
 END;
 $EOFCODE$ LANGUAGE plpgsql STABLE;
 
+GRANT EXECUTE ON FUNCTION function_resolution.graph_ref_target(text[], jsonb, boolean) TO authenticated;
+
 CREATE FUNCTION function_resolution.graph_type_parts(
   type text
 ) RETURNS text[] AS $EOFCODE$
-    SELECT CASE
-        WHEN position(':' IN graph_type_parts.type) > 0 THEN
-            ARRAY[split_part(graph_type_parts.type, ':', 1), substr(graph_type_parts.type, position(':' IN graph_type_parts.type) + 1)]
-        ELSE ARRAY['core', graph_type_parts.type]
-    END;
+    SELECT ARRAY[
+        split_part(graph_type_parts.type, ':', 1),
+        substr(graph_type_parts.type, position(':' IN graph_type_parts.type) + 1)
+    ];
 $EOFCODE$ LANGUAGE sql IMMUTABLE;
 
 GRANT EXECUTE ON FUNCTION function_resolution.graph_type_parts(text) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_plain_value(
+  value jsonb
+) RETURNS jsonb AS $EOFCODE$
+    SELECT CASE
+        WHEN jsonb_typeof(graph_plain_value.value) = 'object'
+            AND graph_plain_value.value ? 'literal'
+            AND (SELECT count(*) FROM jsonb_object_keys(graph_plain_value.value)) = 1
+        THEN graph_plain_value.value -> 'literal'
+        ELSE graph_plain_value.value
+    END;
+$EOFCODE$ LANGUAGE sql IMMUTABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_plain_value(jsonb) TO authenticated;
 
 CREATE FUNCTION function_resolution.graph_resolve_value(
   value jsonb,
@@ -5143,7 +5163,7 @@ DECLARE
     output jsonb;
 BEGIN
     IF target IS NULL THEN
-        RETURN jsonb_build_object('ready', true, 'value', graph_resolve_value.value);
+        RETURN jsonb_build_object('ready', true, 'value', function_resolution.graph_plain_value(graph_resolve_value.value));
     END IF;
 
     path := ARRAY(SELECT jsonb_array_elements_text(target -> 'path'));
@@ -5162,6 +5182,9 @@ BEGIN
             LIMIT 1;
             IF output IS NULL THEN
                 RETURN jsonb_build_object('ready', true);
+            END IF;
+            IF prop = 'default' AND graph_resolve_value.nodes -> name ->> 'type' IN ('core:graphInput', 'core:graphProp') THEN
+                RETURN jsonb_build_object('ready', true, 'value', function_resolution.graph_plain_value(output));
             END IF;
             RETURN function_resolution.graph_resolve_value(output, graph_resolve_value.scope, graph_resolve_value.nodes, graph_resolve_value.outputs, graph_resolve_value.chain || key);
         END IF;
@@ -5213,11 +5236,15 @@ $EOFCODE$ LANGUAGE plpgsql STABLE;
 
 CREATE FUNCTION function_resolution.graph_scope_values(
   inner_nodes jsonb,
+  inner_edges jsonb,
   inner_path text[],
   subnet_path text[],
   scope jsonb,
   nodes jsonb,
-  outputs jsonb
+  outputs jsonb,
+  context text,
+  definitions jsonb,
+  subnet_nodes jsonb
 ) RETURNS jsonb AS $EOFCODE$
 DECLARE
     node jsonb;
@@ -5227,37 +5254,73 @@ DECLARE
     key text;
     resolved jsonb;
     captured jsonb := '{}'::jsonb;
+    pulled text[];
+    -- The props read by reference, each a node path with the prop's name last.
+    reads jsonb := '[]'::jsonb;
+    read_path text[];
+    level jsonb;
+    position int := 0;
+    depth int;
 BEGIN
     IF jsonb_typeof(graph_scope_values.inner_nodes) IS DISTINCT FROM 'array' THEN
         RETURN jsonb_build_object('ready', true, 'values', captured);
     END IF;
-    FOR node IN SELECT n.value FROM jsonb_array_elements(graph_scope_values.inner_nodes) AS n LOOP
-        IF jsonb_typeof(node -> 'props') = 'array' THEN
-            FOR prop IN SELECT p.value FROM jsonb_array_elements(node -> 'props') AS p LOOP
-                target := function_resolution.graph_ref_target(graph_scope_values.inner_path, prop -> 'value');
-                IF target IS NULL THEN
-                    CONTINUE;
-                END IF;
-                path := ARRAY(SELECT jsonb_array_elements_text(target -> 'path'));
-                IF path[1:cardinality(graph_scope_values.subnet_path)] = graph_scope_values.subnet_path
-                    AND cardinality(path) > cardinality(graph_scope_values.subnet_path) THEN
-                    CONTINUE;
-                END IF;
-                key := '/' || array_to_string(path, '/') || COALESCE('.' || (target ->> 'prop'), '');
-                resolved := function_resolution.graph_resolve_value(jsonb_build_object('ref', key), graph_scope_values.scope, graph_scope_values.nodes, graph_scope_values.outputs);
-                IF NOT (resolved -> 'ready')::boolean THEN
-                    RETURN jsonb_build_object('ready', false);
-                END IF;
-                captured := captured || jsonb_build_object(key, resolved);
-            END LOOP;
-        END IF;
+    pulled := function_resolution.graph_pulled(graph_scope_values.inner_nodes, graph_scope_values.inner_edges, graph_scope_values.inner_path, graph_scope_values.context, graph_scope_values.definitions);
+    FOR node IN SELECT n.value FROM jsonb_array_elements(graph_scope_values.inner_nodes) AS n WHERE n.value ->> 'name' = ANY (pulled) LOOP
+        FOR prop IN
+            SELECT p.value
+            FROM jsonb_array_elements(function_resolution.graph_read_props(node, graph_scope_values.inner_edges, CASE
+                WHEN node ->> 'type' IN ('core:subnet', 'core:forEach') THEN NULL
+                ELSE function_resolution.graph_definition(graph_scope_values.definitions, node, NULL, graph_scope_values.context)
+            END)) AS p
+        LOOP
+            -- A boundary default is plain data, never a reference.
+            CONTINUE WHEN prop ->> 'name' = 'default' AND node ->> 'type' IN ('core:graphInput', 'core:graphProp');
+            reads := reads || jsonb_build_array(jsonb_build_object('at', to_jsonb(graph_scope_values.inner_path), 'value', prop -> 'value'));
+        END LOOP;
         IF node ? 'nodes' THEN
-            resolved := function_resolution.graph_scope_values(node -> 'nodes', graph_scope_values.inner_path || (node ->> 'name'), graph_scope_values.subnet_path, graph_scope_values.scope, graph_scope_values.nodes, graph_scope_values.outputs);
+            resolved := function_resolution.graph_scope_values(node -> 'nodes', node -> 'edges', graph_scope_values.inner_path || (node ->> 'name'), graph_scope_values.subnet_path, graph_scope_values.scope, graph_scope_values.nodes, graph_scope_values.outputs, COALESCE(NULLIF(node ->> 'context', ''), graph_scope_values.context), graph_scope_values.definitions, graph_scope_values.subnet_nodes);
             IF NOT (resolved -> 'ready')::boolean THEN
                 RETURN jsonb_build_object('ready', false);
             END IF;
             captured := captured || (resolved -> 'values');
         END IF;
+    END LOOP;
+    -- A value that refers to a prop inside the subnet ('./d.value') reads that
+    -- one prop, whether or not its node runs, so the prop's own value is read
+    -- in turn, where its node sits.
+    WHILE position < jsonb_array_length(reads) LOOP
+        read_path := ARRAY(SELECT jsonb_array_elements_text(reads -> position -> 'at'));
+        target := function_resolution.graph_ref_target(read_path, reads -> position -> 'value');
+        position := position + 1;
+        CONTINUE WHEN target IS NULL;
+        path := ARRAY(SELECT jsonb_array_elements_text(target -> 'path'));
+        IF path[1:cardinality(graph_scope_values.subnet_path)] = graph_scope_values.subnet_path
+            AND cardinality(path) > cardinality(graph_scope_values.subnet_path) THEN
+            CONTINUE WHEN target ->> 'prop' IS NULL;
+            level := graph_scope_values.subnet_nodes;
+            node := NULL;
+            FOR depth IN cardinality(graph_scope_values.subnet_path) + 1 .. cardinality(path) LOOP
+                node := (SELECT n.value FROM jsonb_array_elements(level) AS n WHERE jsonb_typeof(level) = 'array' AND n.value ->> 'name' = path[depth] LIMIT 1);
+                level := node -> 'nodes';
+            END LOOP;
+            CONTINUE WHEN node IS NULL
+                OR (target ->> 'prop' = 'default' AND node ->> 'type' IN ('core:graphInput', 'core:graphProp'));
+            prop := jsonb_build_object('at', to_jsonb(path[1:cardinality(path) - 1]), 'value', (
+                SELECT p.value -> 'value' FROM jsonb_array_elements(node -> 'props') AS p
+                WHERE jsonb_typeof(node -> 'props') = 'array' AND p.value ->> 'name' = target ->> 'prop' LIMIT 1
+            ));
+            IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(reads) AS r WHERE r.value = prop) THEN
+                reads := reads || jsonb_build_array(prop);
+            END IF;
+            CONTINUE;
+        END IF;
+        key := '/' || array_to_string(path, '/') || COALESCE('.' || (target ->> 'prop'), '');
+        resolved := function_resolution.graph_resolve_value(jsonb_build_object('ref', key), graph_scope_values.scope, graph_scope_values.nodes, graph_scope_values.outputs);
+        IF NOT (resolved -> 'ready')::boolean THEN
+            RETURN jsonb_build_object('ready', false);
+        END IF;
+        captured := captured || jsonb_build_object(key, resolved);
     END LOOP;
     RETURN jsonb_build_object('ready', true, 'values', captured);
 END;
@@ -5268,21 +5331,26 @@ CREATE FUNCTION function_resolution.graph_child_bindings(
   definition jsonb,
   scope jsonb,
   nodes jsonb,
-  outputs jsonb
+  outputs jsonb,
+  context text,
+  definitions jsonb,
+  wires jsonb
 ) RETURNS jsonb AS $EOFCODE$
 DECLARE
+    is_subnet boolean := function_resolution.graph_type_parts(graph_child_bindings.node ->> 'type') IN (ARRAY['core', 'subnet'], ARRAY['core', 'forEach']);
+    set_props jsonb := function_resolution.graph_read_props(graph_child_bindings.node, graph_child_bindings.wires, graph_child_bindings.definition);
     resolved jsonb;
     props jsonb;
     path text[];
 BEGIN
-    resolved := function_resolution.graph_resolve_props(graph_child_bindings.node -> 'props', graph_child_bindings.scope, graph_child_bindings.nodes, graph_child_bindings.outputs);
+    resolved := function_resolution.graph_resolve_props(set_props, graph_child_bindings.scope, graph_child_bindings.nodes, graph_child_bindings.outputs);
     IF NOT (resolved -> 'ready')::boolean THEN
         RETURN resolved;
     END IF;
     SELECT COALESCE(jsonb_object_agg(p.value ->> 'name', p.value -> 'value'), '{}'::jsonb) INTO props
     FROM jsonb_array_elements(resolved -> 'props') AS p;
 
-    IF function_resolution.graph_type_parts(graph_child_bindings.node ->> 'type') <> ARRAY['core', 'subnet'] THEN
+    IF NOT is_subnet THEN
         RETURN jsonb_build_object(
             'ready', true,
             'props', COALESCE((
@@ -5295,7 +5363,12 @@ BEGIN
     END IF;
 
     path := ARRAY(SELECT jsonb_array_elements_text(COALESCE(graph_child_bindings.scope -> 'path', '[]'::jsonb))) || (graph_child_bindings.node ->> 'name');
-    resolved := function_resolution.graph_scope_values(graph_child_bindings.definition -> 'graph' -> 'nodes', path, path, graph_child_bindings.scope, graph_child_bindings.nodes, graph_child_bindings.outputs);
+    resolved := function_resolution.graph_scope_values(
+        graph_child_bindings.definition -> 'graph' -> 'nodes', graph_child_bindings.definition -> 'graph' -> 'edges', path, path,
+        graph_child_bindings.scope, graph_child_bindings.nodes, graph_child_bindings.outputs,
+        COALESCE(NULLIF(graph_child_bindings.node ->> 'context', ''), graph_child_bindings.context), graph_child_bindings.definitions,
+        graph_child_bindings.definition -> 'graph' -> 'nodes'
+    );
     IF NOT (resolved -> 'ready')::boolean THEN
         RETURN resolved;
     END IF;
@@ -5363,7 +5436,7 @@ BEGIN
         IF EXISTS (
             SELECT 1 FROM unnest(ARRAY['context', 'category', 'name']) AS part
             WHERE COALESCE(item ->> part, '') !~ '^[^:/\s]+$'
-        ) THEN
+        ) OR item ->> 'category' = 'core' THEN
             PERFORM errors.raise_error('GRAPH_DEFINITION_INVALID', jsonb_build_object(
                 'context', item -> 'context', 'category', item -> 'category', 'name', item -> 'name'
             ), 'public');
@@ -5406,7 +5479,7 @@ BEGIN
     END IF;
 
     FOR item IN SELECT n.value FROM jsonb_array_elements(COALESCE(graph_assert_types.graph -> 'nodes', '[]'::jsonb)) AS n LOOP
-        IF COALESCE(item ->> 'type', '') !~ '^[^:/\s]+(:[^:/\s]+)?$' THEN
+        IF COALESCE(item ->> 'type', '') !~ '^[^:/\s]+:[^:/\s]+$' THEN
             PERFORM errors.raise_error('GRAPH_TYPE_INVALID', jsonb_build_object('node', item -> 'name', 'type', item -> 'type'), 'public');
         END IF;
         PERFORM function_resolution.graph_assert_types(item - 'definitions');
@@ -5419,3 +5492,616 @@ END;
 $EOFCODE$ LANGUAGE plpgsql STABLE;
 
 GRANT EXECUTE ON FUNCTION function_resolution.graph_assert_types(jsonb) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_boundary_name(
+  node jsonb,
+  name text DEFAULT NULL
+) RETURNS text AS $EOFCODE$
+    SELECT COALESCE(
+        (
+            SELECT NULLIF(p.value ->> 'value', '')
+            FROM jsonb_array_elements(graph_boundary_name.node -> 'props') AS p
+            WHERE jsonb_typeof(graph_boundary_name.node -> 'props') = 'array'
+                AND p.value ->> 'name' = CASE WHEN graph_boundary_name.node ->> 'type' = 'core:graphProp' THEN 'propName' ELSE 'portName' END
+                AND jsonb_typeof(p.value -> 'value') = 'string'
+            LIMIT 1
+        ),
+        graph_boundary_name.name,
+        graph_boundary_name.node ->> 'name'
+    );
+$EOFCODE$ LANGUAGE sql IMMUTABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_boundary_name(jsonb, text) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_read_props(
+  node jsonb,
+  wires jsonb,
+  definition jsonb
+) RETURNS jsonb AS $EOFCODE$
+    SELECT COALESCE(jsonb_agg(p.value ORDER BY p.at), '[]'::jsonb)
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(graph_read_props.node -> 'props') = 'array' THEN graph_read_props.node -> 'props' ELSE '[]'::jsonb END) WITH ORDINALITY AS p(value, at)
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(graph_read_props.wires) = 'array' THEN graph_read_props.wires ELSE '[]'::jsonb END) AS w
+        WHERE w.value -> 'dst' ->> 'node' = graph_read_props.node ->> 'name' AND w.value -> 'dst' ->> 'port' = p.value ->> 'name'
+    ) OR CASE
+        WHEN graph_read_props.node ->> 'type' IN ('core:subnet', 'core:forEach') THEN (
+            graph_read_props.node ->> 'type' = 'core:forEach' AND p.value ->> 'name' IN ('seed', 'key', 'bind')
+        ) OR EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(CASE
+                WHEN jsonb_typeof(graph_read_props.definition -> 'graph' -> 'nodes') = 'array' THEN graph_read_props.definition -> 'graph' -> 'nodes'
+                WHEN jsonb_typeof(graph_read_props.node -> 'nodes') = 'array' THEN graph_read_props.node -> 'nodes'
+                ELSE '[]'::jsonb
+            END) AS n
+            WHERE n.value ->> 'type' = 'core:graphProp' AND function_resolution.graph_boundary_name(n.value) = p.value ->> 'name'
+        )
+        ELSE graph_read_props.definition IS NULL OR EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(CASE WHEN jsonb_typeof(graph_read_props.definition -> 'props') = 'array' THEN graph_read_props.definition -> 'props' ELSE '[]'::jsonb END) AS d
+            WHERE d.value ->> 'name' = p.value ->> 'name'
+        )
+    END;
+$EOFCODE$ LANGUAGE sql IMMUTABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_read_props(jsonb, jsonb, jsonb) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_boundary_value(
+  node jsonb,
+  name text,
+  payload jsonb
+) RETURNS jsonb AS $EOFCODE$
+    SELECT CASE
+        WHEN graph_boundary_value.payload ? function_resolution.graph_boundary_name(graph_boundary_value.node, graph_boundary_value.name)
+        THEN graph_boundary_value.payload -> function_resolution.graph_boundary_name(graph_boundary_value.node, graph_boundary_value.name)
+        ELSE function_resolution.graph_plain_value((
+            SELECT p.value -> 'value'
+            FROM jsonb_array_elements(graph_boundary_value.node -> 'props') AS p
+            WHERE jsonb_typeof(graph_boundary_value.node -> 'props') = 'array' AND p.value ->> 'name' = 'default'
+            LIMIT 1
+        ))
+    END;
+$EOFCODE$ LANGUAGE sql IMMUTABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_boundary_value(jsonb, text, jsonb) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_unwired_input(
+  node jsonb,
+  port text,
+  props jsonb
+) RETURNS jsonb AS $EOFCODE$
+DECLARE
+    stored jsonb;
+    fallback jsonb;
+BEGIN
+    IF jsonb_typeof(graph_unwired_input.node -> 'props') = 'array' THEN
+        SELECT p.value -> 'value' INTO stored
+        FROM jsonb_array_elements(graph_unwired_input.node -> 'props') AS p
+        WHERE p.value ->> 'name' = graph_unwired_input.port
+        LIMIT 1;
+    END IF;
+    IF jsonb_typeof(function_resolution.graph_plain_value(stored)) <> 'null' THEN
+        RETURN stored;
+    END IF;
+    IF jsonb_typeof(graph_unwired_input.props) = 'array' THEN
+        SELECT d.value -> 'default' INTO fallback
+        FROM jsonb_array_elements(graph_unwired_input.props) AS d
+        WHERE d.value ->> 'name' = graph_unwired_input.port
+        LIMIT 1;
+    END IF;
+    IF jsonb_typeof(fallback) <> 'null' THEN
+        RETURN jsonb_build_object('literal', fallback);
+    END IF;
+    RETURN NULL;
+END;
+$EOFCODE$ LANGUAGE plpgsql IMMUTABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_unwired_input(jsonb, text, jsonb) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_unwired_inputs(
+  node jsonb,
+  definition jsonb,
+  edges jsonb,
+  scope jsonb,
+  nodes jsonb,
+  outputs jsonb
+) RETURNS jsonb AS $EOFCODE$
+DECLARE
+    port text;
+    stored jsonb;
+    resolved jsonb;
+    inputs jsonb := '{}'::jsonb;
+BEGIN
+    FOR port IN
+        SELECT i.value ->> 'name'
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(graph_unwired_inputs.definition -> 'inputs') = 'array' THEN graph_unwired_inputs.definition -> 'inputs' ELSE '[]'::jsonb END) AS i
+        WHERE (i.value ->> 'multi')::boolean IS NOT TRUE
+        UNION
+        SELECT function_resolution.graph_boundary_name(n.value)
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(graph_unwired_inputs.definition -> 'graph' -> 'nodes') = 'array' THEN graph_unwired_inputs.definition -> 'graph' -> 'nodes' ELSE '[]'::jsonb END) AS n
+        WHERE n.value ->> 'type' = 'core:graphInput'
+        UNION
+        SELECT 'items' WHERE graph_unwired_inputs.node ->> 'type' = 'core:forEach'
+    LOOP
+        CONTINUE WHEN port IS NULL OR EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(CASE WHEN jsonb_typeof(graph_unwired_inputs.edges) = 'array' THEN graph_unwired_inputs.edges ELSE '[]'::jsonb END) AS e
+            WHERE e.value -> 'dst' ->> 'node' = graph_unwired_inputs.node ->> 'name' AND e.value -> 'dst' ->> 'port' = port
+        );
+        stored := function_resolution.graph_unwired_input(graph_unwired_inputs.node, port, graph_unwired_inputs.definition -> 'props');
+        CONTINUE WHEN stored IS NULL;
+        resolved := function_resolution.graph_resolve_value(stored, graph_unwired_inputs.scope, graph_unwired_inputs.nodes, graph_unwired_inputs.outputs);
+        IF NOT (resolved -> 'ready')::boolean THEN
+            RETURN jsonb_build_object('ready', false);
+        END IF;
+        IF resolved ? 'value' THEN
+            inputs := inputs || jsonb_build_object(port, resolved -> 'value');
+        END IF;
+    END LOOP;
+    RETURN jsonb_build_object('ready', true, 'inputs', inputs);
+END;
+$EOFCODE$ LANGUAGE plpgsql STABLE;
+
+CREATE FUNCTION function_resolution.graph_ref_reads(
+  value jsonb,
+  holder_path text[],
+  scope_path text[],
+  nodes jsonb,
+  seen text[] DEFAULT '{}'
+) RETURNS jsonb AS $EOFCODE$
+DECLARE
+    target jsonb := function_resolution.graph_ref_target(graph_ref_reads.holder_path, graph_ref_reads.value, false);
+    path text[];
+    owner text[];
+    prop text;
+    key text;
+    level jsonb := graph_ref_reads.nodes;
+    target_node jsonb;
+    depth int := cardinality(graph_ref_reads.scope_path);
+BEGIN
+    IF target IS NULL THEN
+        RETURN jsonb_build_object('nodes', '[]'::jsonb);
+    END IF;
+    path := ARRAY(SELECT jsonb_array_elements_text(target -> 'path'));
+    owner := path[1:cardinality(path) - 1];
+    prop := target ->> 'prop';
+
+    IF prop IS NULL THEN
+        IF cardinality(path) > 0 AND owner = graph_ref_reads.scope_path AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements(graph_ref_reads.nodes) AS n WHERE n.value ->> 'name' = path[cardinality(path)]
+        ) THEN
+            RETURN jsonb_build_object('nodes', jsonb_build_array(path[cardinality(path)]));
+        END IF;
+        RETURN jsonb_build_object('nodes', '[]'::jsonb);
+    END IF;
+
+    key := '/' || array_to_string(path, '/') || '.' || prop;
+    IF key = ANY (graph_ref_reads.seen) THEN
+        RETURN jsonb_build_object('nodes', '[]'::jsonb, 'cycle', key);
+    END IF;
+    IF cardinality(path) <= depth OR path[1:depth] <> graph_ref_reads.scope_path THEN
+        RETURN jsonb_build_object('nodes', '[]'::jsonb);
+    END IF;
+    FOR i IN depth + 1..cardinality(path) LOOP
+        target_node := (
+            SELECT n.value
+            FROM jsonb_array_elements(CASE WHEN jsonb_typeof(level) = 'array' THEN level ELSE '[]'::jsonb END) AS n
+            WHERE n.value ->> 'name' = path[i]
+            LIMIT 1
+        );
+        IF target_node IS NULL THEN
+            RETURN jsonb_build_object('nodes', '[]'::jsonb);
+        END IF;
+        level := target_node -> 'nodes';
+    END LOOP;
+    IF prop = 'default' AND target_node ->> 'type' IN ('core:graphInput', 'core:graphProp') THEN
+        RETURN jsonb_build_object('nodes', '[]'::jsonb);
+    END IF;
+    RETURN function_resolution.graph_ref_reads(
+        (
+            SELECT p.value -> 'value'
+            FROM jsonb_array_elements(CASE WHEN jsonb_typeof(target_node -> 'props') = 'array' THEN target_node -> 'props' ELSE '[]'::jsonb END) AS p
+            WHERE p.value ->> 'name' = prop
+            LIMIT 1
+        ),
+        owner,
+        graph_ref_reads.scope_path,
+        graph_ref_reads.nodes,
+        graph_ref_reads.seen || key
+    );
+END;
+$EOFCODE$ LANGUAGE plpgsql STABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_ref_reads(jsonb, text[], text[], jsonb, text[]) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_ref_dependencies(
+  holder jsonb,
+  holder_path text[],
+  wires jsonb,
+  context text,
+  scope_path text[],
+  nodes jsonb,
+  definitions jsonb
+) RETURNS jsonb AS $EOFCODE$
+DECLARE
+    is_subnet boolean := graph_ref_dependencies.holder ->> 'type' IN ('core:subnet', 'core:forEach');
+    prop jsonb;
+    child jsonb;
+    definition jsonb;
+    reads jsonb;
+    waits_on jsonb := '[]'::jsonb;
+    inner_path text[];
+    inner_context text;
+    pulled text[];
+BEGIN
+    IF NOT is_subnet THEN
+        definition := function_resolution.graph_definition(graph_ref_dependencies.definitions, graph_ref_dependencies.holder, NULL, graph_ref_dependencies.context);
+    END IF;
+    FOR prop IN
+        SELECT p.value
+        FROM jsonb_array_elements(function_resolution.graph_read_props(graph_ref_dependencies.holder, graph_ref_dependencies.wires, definition)) AS p
+    LOOP
+        CONTINUE WHEN prop ->> 'name' = 'default' AND graph_ref_dependencies.holder ->> 'type' IN ('core:graphInput', 'core:graphProp');
+        CONTINUE WHEN function_resolution.graph_ref_target(graph_ref_dependencies.holder_path, prop -> 'value', false) IS NULL;
+        reads := function_resolution.graph_ref_reads(prop -> 'value', graph_ref_dependencies.holder_path, graph_ref_dependencies.scope_path, graph_ref_dependencies.nodes);
+        IF reads ? 'cycle' THEN
+            RETURN reads;
+        END IF;
+        waits_on := waits_on || (reads -> 'nodes');
+    END LOOP;
+
+    IF is_subnet AND jsonb_typeof(graph_ref_dependencies.holder -> 'nodes') = 'array' THEN
+        inner_path := graph_ref_dependencies.holder_path || (graph_ref_dependencies.holder ->> 'name');
+        inner_context := COALESCE(NULLIF(graph_ref_dependencies.holder ->> 'context', ''), graph_ref_dependencies.context);
+        pulled := function_resolution.graph_pulled(graph_ref_dependencies.holder -> 'nodes', graph_ref_dependencies.holder -> 'edges', inner_path, inner_context, graph_ref_dependencies.definitions);
+        FOR child IN SELECT n.value FROM jsonb_array_elements(graph_ref_dependencies.holder -> 'nodes') AS n WHERE n.value ->> 'name' = ANY (pulled) LOOP
+            reads := function_resolution.graph_ref_dependencies(
+                child,
+                inner_path,
+                graph_ref_dependencies.holder -> 'edges',
+                inner_context,
+                graph_ref_dependencies.scope_path,
+                graph_ref_dependencies.nodes,
+                graph_ref_dependencies.definitions
+            );
+            IF reads ? 'cycle' THEN
+                RETURN reads;
+            END IF;
+            waits_on := waits_on || (reads -> 'nodes');
+        END LOOP;
+    END IF;
+    RETURN jsonb_build_object('nodes', waits_on);
+END;
+$EOFCODE$ LANGUAGE plpgsql STABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_ref_dependencies(jsonb, text[], jsonb, text, text[], jsonb, jsonb) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_level(
+  nodes jsonb,
+  subnets jsonb
+) RETURNS jsonb AS $EOFCODE$
+    SELECT COALESCE(jsonb_agg(
+        n.value || jsonb_build_object('name', n.key) || CASE
+            WHEN n.value ->> 'type' IN ('core:subnet', 'core:forEach') AND jsonb_typeof(graph_level.subnets -> n.key -> 'graph') = 'object'
+            THEN jsonb_build_object(
+                'nodes', COALESCE(graph_level.subnets -> n.key -> 'graph' -> 'nodes', '[]'::jsonb),
+                'edges', COALESCE(graph_level.subnets -> n.key -> 'graph' -> 'edges', '[]'::jsonb)
+            )
+            ELSE '{}'::jsonb
+        END
+    ), '[]'::jsonb)
+    FROM jsonb_each(CASE WHEN jsonb_typeof(graph_level.nodes) = 'object' THEN graph_level.nodes ELSE '{}'::jsonb END) AS n;
+$EOFCODE$ LANGUAGE sql IMMUTABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_level(jsonb, jsonb) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_pulled(
+  nodes jsonb,
+  edges jsonb,
+  path text[],
+  context text,
+  definitions jsonb
+) RETURNS text[] AS $EOFCODE$
+DECLARE
+    level jsonb := CASE WHEN jsonb_typeof(graph_pulled.nodes) = 'array' THEN graph_pulled.nodes ELSE '[]'::jsonb END;
+    pulled text[] := '{}';
+    reached text[];
+    upstream text[];
+    node jsonb;
+    reads jsonb;
+BEGIN
+    reached := ARRAY(SELECT n.value ->> 'name' FROM jsonb_array_elements(level) AS n WHERE n.value ->> 'type' = 'core:graphOutput');
+    WHILE cardinality(reached) > 0 LOOP
+        pulled := pulled || reached;
+        upstream := ARRAY(
+            SELECT e.value -> 'src' ->> 'node'
+            FROM jsonb_array_elements(CASE WHEN jsonb_typeof(graph_pulled.edges) = 'array' THEN graph_pulled.edges ELSE '[]'::jsonb END) AS e
+            WHERE e.value -> 'dst' ->> 'node' = ANY (reached)
+        );
+        FOR node IN SELECT n.value FROM jsonb_array_elements(level) AS n WHERE n.value ->> 'name' = ANY (reached) LOOP
+            reads := function_resolution.graph_ref_dependencies(node, graph_pulled.path, graph_pulled.edges, graph_pulled.context, graph_pulled.path, level, graph_pulled.definitions);
+            upstream := upstream || ARRAY(SELECT jsonb_array_elements_text(COALESCE(reads -> 'nodes', '[]'::jsonb)));
+        END LOOP;
+        reached := ARRAY(SELECT DISTINCT u.name FROM unnest(upstream) AS u(name) WHERE u.name <> ALL (pulled));
+    END LOOP;
+    RETURN pulled;
+END;
+$EOFCODE$ LANGUAGE plpgsql STABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_pulled(jsonb, jsonb, text[], text, jsonb) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_ref_cycle(
+  nodes jsonb,
+  edges jsonb,
+  subnets jsonb,
+  definitions jsonb,
+  scope jsonb,
+  context text,
+  prop_cycles boolean DEFAULT false,
+  subnet boolean DEFAULT false
+) RETURNS text[] AS $EOFCODE$
+DECLARE
+    graphs jsonb := jsonb_build_array(jsonb_build_object(
+        'nodes', function_resolution.graph_level(graph_ref_cycle.nodes, graph_ref_cycle.subnets),
+        'edges', graph_ref_cycle.edges,
+        'path', COALESCE(graph_ref_cycle.scope -> 'path', '[]'::jsonb),
+        'context', graph_ref_cycle.context,
+        'subnet', graph_ref_cycle.subnet,
+        'within', '[]'::jsonb
+    ));
+    position int := 0;
+    graph jsonb;
+    graph_path text[];
+    every jsonb;
+    level jsonb;
+    pulled text[];
+    node jsonb;
+    definition jsonb;
+    reads jsonb;
+    srcs text[];
+    dsts text[];
+    remaining text[];
+    free text[];
+    current text;
+    walk text[];
+BEGIN
+    -- The graph, then every graph that runs inside it: its inline subnets and
+    -- the graphs of the definitions its nodes are instances of.
+    WHILE position < jsonb_array_length(graphs) LOOP
+        graph := graphs -> position;
+        position := position + 1;
+        graph_path := ARRAY(SELECT jsonb_array_elements_text(graph -> 'path'));
+        every := CASE WHEN jsonb_typeof(graph -> 'nodes') = 'array' THEN graph -> 'nodes' ELSE '[]'::jsonb END;
+        level := every;
+        IF (graph -> 'subnet')::boolean THEN
+            pulled := function_resolution.graph_pulled(every, graph -> 'edges', graph_path, graph ->> 'context', graph_ref_cycle.definitions);
+            level := COALESCE((SELECT jsonb_agg(n.value) FROM jsonb_array_elements(every) AS n WHERE n.value ->> 'name' = ANY (pulled)), '[]'::jsonb);
+        END IF;
+
+        SELECT COALESCE(array_agg(e.value -> 'src' ->> 'node'), '{}'), COALESCE(array_agg(e.value -> 'dst' ->> 'node'), '{}') INTO srcs, dsts
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(graph -> 'edges') = 'array' THEN graph -> 'edges' ELSE '[]'::jsonb END) AS e
+        WHERE e.value -> 'src' ->> 'node' IS NOT NULL AND e.value -> 'dst' ->> 'node' IS NOT NULL;
+
+        -- A node that runs may read a prop of one that does not, so what it
+        -- waits on is looked up among every node of the graph.
+        FOR node IN SELECT n.value FROM jsonb_array_elements(level) AS n LOOP
+            reads := function_resolution.graph_ref_dependencies(node, graph_path, graph -> 'edges', graph ->> 'context', graph_path, every, graph_ref_cycle.definitions);
+            IF reads ? 'cycle' THEN
+                IF graph_ref_cycle.prop_cycles THEN
+                    RETURN ARRAY[reads ->> 'cycle'];
+                END IF;
+                CONTINUE;
+            END IF;
+            SELECT srcs || COALESCE(array_agg(r.value), '{}'), dsts || COALESCE(array_agg(node ->> 'name'), '{}') INTO srcs, dsts
+            FROM jsonb_array_elements_text(reads -> 'nodes') AS r(value);
+        END LOOP;
+
+        -- Set aside every node that waits on nothing left; what cannot be set aside waits on a cycle.
+        remaining := ARRAY(SELECT n.value ->> 'name' FROM jsonb_array_elements(level) AS n);
+        LOOP
+            free := ARRAY(
+                SELECT r.name FROM unnest(remaining) AS r(name)
+                WHERE NOT EXISTS (SELECT 1 FROM unnest(srcs, dsts) AS e(src, dst) WHERE e.dst = r.name AND e.src = ANY (remaining))
+            );
+            EXIT WHEN cardinality(free) = 0;
+            remaining := ARRAY(SELECT r.name FROM unnest(remaining) AS r(name) WHERE r.name <> ALL (free));
+        END LOOP;
+
+        IF cardinality(remaining) > 0 THEN
+            -- Walk back along what each node waits on until a node comes round again.
+            current := (SELECT min(r.name) FROM unnest(remaining) AS r(name));
+            walk := ARRAY[current];
+            LOOP
+                current := (SELECT min(e.src) FROM unnest(srcs, dsts) AS e(src, dst) WHERE e.dst = current AND e.src = ANY (remaining));
+                EXIT WHEN current = ANY (walk);
+                walk := walk || current;
+            END LOOP;
+            walk := walk[array_position(walk, current):];
+            RETURN current || ARRAY(SELECT w.name FROM unnest(walk) WITH ORDINALITY AS w(name, at) ORDER BY w.at DESC);
+        END IF;
+
+        FOR node IN SELECT n.value FROM jsonb_array_elements(level) AS n LOOP
+            IF jsonb_typeof(node -> 'nodes') = 'array' THEN
+                graphs := graphs || jsonb_build_array(jsonb_build_object(
+                    'nodes', node -> 'nodes',
+                    'edges', node -> 'edges',
+                    'path', to_jsonb(graph_path || (node ->> 'name')),
+                    'context', COALESCE(NULLIF(node ->> 'context', ''), graph ->> 'context'),
+                    'subnet', true,
+                    'within', graph -> 'within'
+                ));
+                CONTINUE;
+            END IF;
+            definition := function_resolution.graph_definition(graph_ref_cycle.definitions, node, NULL, graph ->> 'context');
+            -- A definition's graph runs at its own root. One already being walked
+            -- is not walked again inside itself.
+            CONTINUE WHEN jsonb_typeof(definition -> 'graph' -> 'nodes') IS DISTINCT FROM 'array'
+                OR (graph -> 'within') ? function_resolution.graph_definition_key(definition);
+            graphs := graphs || jsonb_build_array(jsonb_build_object(
+                'nodes', definition -> 'graph' -> 'nodes',
+                'edges', definition -> 'graph' -> 'edges',
+                'path', '[]'::jsonb,
+                'context', COALESCE(NULLIF(definition -> 'graph' ->> 'context', ''), definition ->> 'context', graph ->> 'context'),
+                'subnet', true,
+                'within', (graph -> 'within') || to_jsonb(function_resolution.graph_definition_key(definition))
+            ));
+        END LOOP;
+    END LOOP;
+    RETURN NULL;
+END;
+$EOFCODE$ LANGUAGE plpgsql STABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_ref_cycle(jsonb, jsonb, jsonb, jsonb, jsonb, text, boolean, boolean) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_pulled_nodes(
+  nodes jsonb,
+  edges jsonb,
+  subnets jsonb,
+  definitions jsonb,
+  scope jsonb,
+  context text
+) RETURNS jsonb AS $EOFCODE$
+    SELECT COALESCE(jsonb_agg(graph_pulled_nodes.nodes -> p.name), '[]'::jsonb)
+    FROM unnest(function_resolution.graph_pulled(
+        function_resolution.graph_level(graph_pulled_nodes.nodes, graph_pulled_nodes.subnets),
+        graph_pulled_nodes.edges,
+        ARRAY(SELECT jsonb_array_elements_text(COALESCE(graph_pulled_nodes.scope -> 'path', '[]'::jsonb))),
+        graph_pulled_nodes.context,
+        graph_pulled_nodes.definitions
+    )) AS p(name);
+$EOFCODE$ LANGUAGE sql STABLE;
+
+CREATE FUNCTION function_resolution.graph_item_seed(
+  seed bigint,
+  index int
+) RETURNS bigint AS $EOFCODE$
+    WITH key AS (
+        SELECT mod(
+            (mod(mod(graph_item_seed.seed, 4294967296) + 4294967296, 4294967296)
+                # mod(mod(mod(floor(graph_item_seed.seed / 4294967296::numeric), 4294967296) + 4294967296, 4294967296) * 2654435761, 4294967296)::bigint)
+            + mod(graph_item_seed.index::numeric * 2654435761, 4294967296)::bigint,
+            4294967296
+        ) AS n
+    ), first AS (
+        SELECT mod((n # (n >> 16))::numeric * 2146121005, 4294967296)::bigint AS n FROM key
+    ), second AS (
+        SELECT mod((n # (n >> 15))::numeric * 2221713035, 4294967296)::bigint AS n FROM first
+    )
+    SELECT n # (n >> 16) FROM second;
+$EOFCODE$ LANGUAGE sql IMMUTABLE;
+
+CREATE FUNCTION function_resolution.graph_for_each_items(
+  graph jsonb,
+  inputs jsonb,
+  props jsonb
+) RETURNS jsonb AS $EOFCODE$
+DECLARE
+    key_path text[] := string_to_array(NULLIF(graph_for_each_items.props ->> 'key', ''), '.');
+    bind jsonb := COALESCE(graph_for_each_items.props -> 'bind', '{}'::jsonb);
+    seed jsonb := graph_for_each_items.props -> 'seed';
+    items jsonb := graph_for_each_items.inputs -> 'items';
+    shared jsonb := graph_for_each_items.inputs - 'items';
+    nodes jsonb := CASE WHEN jsonb_typeof(graph_for_each_items.graph -> 'nodes') = 'array' THEN graph_for_each_items.graph -> 'nodes' ELSE '[]'::jsonb END;
+    total int;
+    parameters text[];
+    item jsonb;
+    index int;
+    key jsonb;
+    keys text[] := ARRAY[]::text[];
+    run_inputs jsonb;
+    runs jsonb := '[]'::jsonb;
+BEGIN
+    IF items IS NULL THEN
+        RETURN jsonb_build_object('outputs', '{}'::jsonb);
+    END IF;
+    IF jsonb_typeof(items) <> 'array' THEN
+        RETURN jsonb_build_object('error', 'items must be an array');
+    END IF;
+    IF seed IS NOT NULL AND (jsonb_typeof(seed) <> 'number' OR seed::numeric <> trunc(seed::numeric) OR abs(seed::numeric) > 9007199254740991) THEN
+        RETURN jsonb_build_object('error', 'seed must be a safe integer');
+    END IF;
+    total := jsonb_array_length(items);
+    parameters := ARRAY(
+        SELECT DISTINCT function_resolution.graph_boundary_name(n.value)
+        FROM jsonb_array_elements(nodes) AS n
+        WHERE n.value ->> 'type' = 'core:graphProp'
+    );
+    IF parameters && ARRAY['seed', 'key', 'bind'] THEN
+        RETURN jsonb_build_object('error', 'a promoted parameter is named like one of the node''s own props (seed, key, bind)');
+    END IF;
+    IF total = 0 THEN
+        RETURN jsonb_build_object('outputs', COALESCE((
+            SELECT jsonb_object_agg(COALESCE(function_resolution.graph_boundary_name(n.value), n.value ->> 'name'), '[]'::jsonb)
+            FROM jsonb_array_elements(nodes) AS n
+            WHERE n.value ->> 'type' = 'core:graphOutput'
+        ), '{}'::jsonb));
+    END IF;
+
+    FOR item, index IN SELECT i.value, i.at - 1 FROM jsonb_array_elements(items) WITH ORDINALITY AS i(value, at) ORDER BY i.at LOOP
+        key := CASE WHEN key_path IS NULL THEN to_jsonb(index::text) ELSE item #> key_path END;
+        IF key IS NULL OR jsonb_typeof(key) NOT IN ('string', 'number') THEN
+            RETURN jsonb_build_object('error', format('item %s: has no string or number at key path "%s"', index, graph_for_each_items.props ->> 'key'));
+        END IF;
+        IF (key #>> '{}') = ANY (keys) THEN
+            RETURN jsonb_build_object('error', format('item %s: key "%s" appears more than once at key path "%s"', index, key #>> '{}', graph_for_each_items.props ->> 'key'));
+        END IF;
+        keys := keys || (key #>> '{}');
+        run_inputs := shared || jsonb_build_object('item', item, 'index', index, 'total', total, 'key', key #>> '{}');
+        IF seed IS NOT NULL THEN
+            run_inputs := run_inputs || jsonb_build_object('seed', function_resolution.graph_item_seed(seed::numeric::bigint, index));
+        END IF;
+        runs := runs || jsonb_build_array(jsonb_build_object(
+            'inputs', run_inputs,
+            'props', COALESCE((
+                SELECT jsonb_object_agg(p.name, p.value)
+                FROM (
+                    SELECT parameter.name, COALESCE(
+                        NULLIF(CASE
+                            WHEN bind ? parameter.name THEN item #> string_to_array(bind ->> parameter.name, '.')
+                            ELSE COALESCE(NULLIF(item -> parameter.name, 'null'::jsonb), CASE WHEN jsonb_typeof(item) = 'object' THEN item -> 'attributes' -> parameter.name END)
+                        END, 'null'::jsonb),
+                        NULLIF(graph_for_each_items.props -> parameter.name, 'null'::jsonb)
+                    ) AS value
+                    FROM unnest(parameters) AS parameter(name)
+                ) AS p
+                WHERE p.value IS NOT NULL
+            ), '{}'::jsonb)
+        ));
+    END LOOP;
+    RETURN jsonb_build_object('items', runs);
+END;
+$EOFCODE$ LANGUAGE plpgsql IMMUTABLE;
+
+CREATE FUNCTION function_resolution.graph_for_each_outputs(
+  runs jsonb
+) RETURNS jsonb AS $EOFCODE$
+    SELECT COALESCE(jsonb_object_agg(port.name, (
+        SELECT jsonb_agg(COALESCE(run.value -> port.name, 'null'::jsonb) ORDER BY run.key::integer)
+        FROM jsonb_each(graph_for_each_outputs.runs) AS run
+    )), '{}'::jsonb)
+    FROM (
+        SELECT DISTINCT k.name
+        FROM jsonb_each(graph_for_each_outputs.runs) AS run, jsonb_object_keys(run.value) AS k(name)
+        WHERE jsonb_typeof(run.value) = 'object'
+    ) AS port;
+$EOFCODE$ LANGUAGE sql IMMUTABLE;
+
+CREATE FUNCTION function_resolution.graph_for_each_inputs(
+  ports jsonb
+) RETURNS jsonb AS $EOFCODE$
+    SELECT jsonb_build_array(jsonb_build_object('name', 'items')) || COALESCE(jsonb_agg(p.value ORDER BY p.at), '[]'::jsonb)
+    FROM jsonb_array_elements(graph_for_each_inputs.ports) WITH ORDINALITY AS p(value, at)
+    WHERE p.value ->> 'name' NOT IN ('items', 'item', 'index', 'total', 'key', 'seed');
+$EOFCODE$ LANGUAGE sql IMMUTABLE;
+
+GRANT EXECUTE ON FUNCTION function_resolution.graph_for_each_inputs(jsonb) TO authenticated;
+
+CREATE FUNCTION function_resolution.graph_for_each_run_outputs(
+  nodes jsonb,
+  outputs jsonb
+) RETURNS jsonb AS $EOFCODE$
+    SELECT COALESCE(jsonb_object_agg(COALESCE(function_resolution.graph_boundary_name(n.value), n.value ->> 'name'), NULL::jsonb), '{}'::jsonb)
+        || COALESCE(graph_for_each_run_outputs.outputs, '{}'::jsonb)
+    FROM jsonb_array_elements(graph_for_each_run_outputs.nodes) AS n
+    WHERE n.value ->> 'type' = 'core:graphOutput';
+$EOFCODE$ LANGUAGE sql IMMUTABLE;
