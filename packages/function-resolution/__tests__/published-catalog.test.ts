@@ -43,7 +43,8 @@ describe('function-resolution against the published catalog plane', () => {
          priority integer,
          max_attempts integer,
          inputs jsonb NOT NULL DEFAULT '[]'::jsonb,
-         outputs jsonb NOT NULL DEFAULT '[]'::jsonb
+         outputs jsonb NOT NULL DEFAULT '[]'::jsonb,
+         props jsonb NOT NULL DEFAULT '[]'::jsonb
        )`
     );
     // The unique keys the published catalog carries: database-qualified, so
@@ -220,6 +221,7 @@ describe('function-resolution against the published catalog plane', () => {
       name: 'email:send',
       inputs: [{ name: 'to', type: 'string' }],
       outputs: [{ name: 'sent', type: 'json' }, { name: 'bounced', type: 'json' }],
+      props: [],
     });
 
     // DB_B's own row, not DB_A's.
@@ -231,6 +233,7 @@ describe('function-resolution against the published catalog plane', () => {
       name: 'email:send',
       inputs: [],
       outputs: [{ name: 'result', type: 'json' }],
+      props: [],
     });
   });
 
