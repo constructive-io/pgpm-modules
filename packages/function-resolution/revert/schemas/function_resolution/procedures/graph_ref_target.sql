@@ -2,6 +2,6 @@
 
 BEGIN;
 
-DROP FUNCTION function_resolution.graph_ref_target(text[], jsonb);
+DROP FUNCTION function_resolution.graph_ref_target(text[], jsonb, boolean);
 
 COMMIT;

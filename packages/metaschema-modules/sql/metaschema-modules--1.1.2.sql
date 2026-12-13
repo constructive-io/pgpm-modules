@@ -3999,7 +3999,7 @@ CREATE INDEX k8s_admission_module_public_schema_id_idx ON metaschema_modules_pub
 
 CREATE INDEX k8s_admission_module_merkle_store_module_id_idx ON metaschema_modules_public.k8s_admission_module (merkle_store_module_id);
 
-COMMENT ON TABLE metaschema_modules_public.k8s_admission_module IS 'Provisions the platform-managed Kubernetes admission catalogs: a kinds table and a spec-rules table, Merkle-versioned through the referenced merkle_store_module, whose rows the generated admission gate on resources/resource_definitions reads. Writes are platform-admin and human-only; every scope reads the one catalog.';
+COMMENT ON TABLE metaschema_modules_public.k8s_admission_module IS 'Provisions the platform-managed Kubernetes admission catalogs: a kinds table and a spec-rules table, Merkle-versioned through the referenced merkle_store_module, whose rows the generated admission gate on resources/resource_definitions reads. Writes are limited to platform administrators whose caller is not a principal; every scope reads the one catalog.';
 
 COMMENT ON COLUMN metaschema_modules_public.k8s_admission_module.k8s_resource_kinds_table_id IS '@module_table';
 

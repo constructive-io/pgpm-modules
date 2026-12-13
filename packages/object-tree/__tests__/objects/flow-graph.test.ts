@@ -38,17 +38,17 @@ function transformToRuntimeGraph(vdom: VDOMNode) {
         
         // Check if this is a boundary node by its type
         const nodeType = nodeChild.type;
-        if (nodeType === 'graphInput') {
+        if (nodeType === 'core:graphInput') {
           graph.inputs.push({
             name: getPortName(nodeChild.props),
             type: getDataType(nodeChild.props)
           });
-        } else if (nodeType === 'graphOutput') {
+        } else if (nodeType === 'core:graphOutput') {
           graph.outputs.push({
             name: getPortName(nodeChild.props),
             type: getDataType(nodeChild.props)
           });
-        } else if (nodeType === 'graphProp') {
+        } else if (nodeType === 'core:graphProp') {
           graph.properties.push({
             name: getPropName(nodeChild.props),
             type: getDataType(nodeChild.props),
@@ -102,17 +102,17 @@ function transformNode(vdom: VDOMNode) {
         
         // Derive ports from boundary nodes by their type
         const childType = childNode.type;
-        if (childType === 'graphInput') {
+        if (childType === 'core:graphInput') {
           node.inputs.push({
             name: getPortName(childNode.props),
             type: getDataType(childNode.props)
           });
-        } else if (childType === 'graphOutput') {
+        } else if (childType === 'core:graphOutput') {
           node.outputs.push({
             name: getPortName(childNode.props),
             type: getDataType(childNode.props)
           });
-        } else if (childType === 'graphProp') {
+        } else if (childType === 'core:graphProp') {
           node.properties.push({
             name: getPropName(childNode.props),
             type: getDataType(childNode.props),

@@ -2,6 +2,6 @@
 
 BEGIN;
 
-DROP FUNCTION function_resolution.graph_scope_values(jsonb, text[], text[], jsonb, jsonb, jsonb);
+DROP FUNCTION function_resolution.graph_scope_values(jsonb, jsonb, text[], text[], jsonb, jsonb, jsonb, text, jsonb, jsonb);
 
 COMMIT;

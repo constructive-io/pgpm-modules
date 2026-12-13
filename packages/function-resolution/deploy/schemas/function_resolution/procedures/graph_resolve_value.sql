@@ -2,6 +2,7 @@
 -- requires: schemas/function_resolution/schema
 -- requires: errors:schemas/errors/procedures/raise_error
 -- requires: schemas/function_resolution/procedures/graph_ref_target
+-- requires: schemas/function_resolution/procedures/graph_plain_value
 
 BEGIN;
 
@@ -16,8 +17,13 @@ BEGIN;
 --   nodes    {name: {"type", "props"}} for the nodes of that graph
 --   outputs  {name: {port: value}} for its nodes that have completed
 --
+-- A {"literal": <json>} value is that JSON as written: unwrapped once and
+-- never followed, so it can hold something shaped like a reference.
+--
 -- A reference without '.prop' takes the target's "value" output, else its
 -- first output; one with '.prop' takes that prop of the target, itself resolved.
+-- The "default" of a core:graphInput or core:graphProp is plain data however it
+-- is reached: it comes back as stored, a reference inside it never followed.
 CREATE FUNCTION function_resolution.graph_resolve_value(
     value jsonb,
     scope jsonb,
@@ -35,7 +41,7 @@ DECLARE
     output jsonb;
 BEGIN
     IF target IS NULL THEN
-        RETURN jsonb_build_object('ready', true, 'value', graph_resolve_value.value);
+        RETURN jsonb_build_object('ready', true, 'value', function_resolution.graph_plain_value(graph_resolve_value.value));
     END IF;
 
     path := ARRAY(SELECT jsonb_array_elements_text(target -> 'path'));
@@ -54,6 +60,9 @@ BEGIN
             LIMIT 1;
             IF output IS NULL THEN
                 RETURN jsonb_build_object('ready', true);
+            END IF;
+            IF prop = 'default' AND graph_resolve_value.nodes -> name ->> 'type' IN ('core:graphInput', 'core:graphProp') THEN
+                RETURN jsonb_build_object('ready', true, 'value', function_resolution.graph_plain_value(output));
             END IF;
             RETURN function_resolution.graph_resolve_value(output, graph_resolve_value.scope, graph_resolve_value.nodes, graph_resolve_value.outputs, graph_resolve_value.chain || key);
         END IF;

@@ -215,8 +215,8 @@ DECLARE
     -- allow_system validation (system-role exemption)
     v_allow_system jsonb;
 
-    -- human_only validation (principal-caller refusal)
-    v_human_only jsonb;
+    -- no_principal validation (principal-caller refusal)
+    v_no_principal jsonb;
 
     -- only_authenticated validation (user-claim requirement)
     v_only_authenticated jsonb;
@@ -284,7 +284,7 @@ BEGIN
                 RETURN false;
             END IF;
         ELSIF jsonb_typeof(v_value) = 'string' THEN
-            IF v_value #>> '{}' NOT IN ('password', 'mfa', 'fresh_auth', 'password_or_mfa') THEN
+            IF v_value #>> '{}' !~ '^[a-z][a-z0-9_]*$' THEN
                 RETURN false;
             END IF;
         ELSIF jsonb_typeof(v_value) = 'object' THEN
@@ -293,7 +293,7 @@ BEGIN
             END IF;
 
             FOR v_obj_key IN SELECT key FROM jsonb_each(v_value) LOOP
-                IF v_obj_key NOT IN ('type', 'min_age', 'min_age_lookup', 'min_age_anchor', 'min_age_unless', 'allow_system', 'human_only', 'only_authenticated', 'owner_field', 'conditions', 'related_conditions') THEN
+                IF v_obj_key NOT IN ('type', 'min_age', 'min_age_lookup', 'min_age_anchor', 'min_age_unless', 'allow_system', 'no_principal', 'only_authenticated', 'owner_field', 'conditions', 'related_conditions') THEN
                     RETURN false;
                 END IF;
             END LOOP;
@@ -301,7 +301,7 @@ BEGIN
             v_type := v_value -> 'type';
             IF v_type IS NOT NULL THEN
                 IF jsonb_typeof(v_type) != 'string'
-                   OR v_type #>> '{}' NOT IN ('password', 'mfa', 'fresh_auth', 'password_or_mfa') THEN
+                   OR v_type #>> '{}' !~ '^[a-z][a-z0-9_]*$' THEN
                     RETURN false;
                 END IF;
             END IF;
@@ -430,9 +430,9 @@ BEGIN
                 END IF;
             END IF;
 
-            v_human_only := v_value -> 'human_only';
-            IF v_human_only IS NOT NULL THEN
-                IF jsonb_typeof(v_human_only) != 'boolean' THEN
+            v_no_principal := v_value -> 'no_principal';
+            IF v_no_principal IS NOT NULL THEN
+                IF jsonb_typeof(v_no_principal) != 'boolean' THEN
                     RETURN false;
                 END IF;
             END IF;
@@ -611,7 +611,7 @@ CREATE TABLE metaschema_public.table (
   )
 );
 
-COMMENT ON COLUMN metaschema_public."table".step_up IS 'Declarative step-up auth guard: jsonb object mapping DML verbs (INSERT, UPDATE, DELETE) to a step-up spec. Values: true (default fresh_auth), a type string (password / mfa / password_or_mfa / fresh_auth), or an object {type, min_age, min_age_lookup, conditions} where min_age is an interval string (e.g. 6 hours) gating the guard to rows older than that age (UPDATE/DELETE only), min_age_lookup resolves per-row windows from a lookup table, and conditions is a declarative WHEN-clause tree compiled by build_condition_expr.';
+COMMENT ON COLUMN metaschema_public."table".step_up IS 'Declarative step-up auth guard: jsonb object mapping DML verbs (INSERT, UPDATE, DELETE) to a step-up spec. Values: true (default fresh_auth), a type string naming a step-up attribute as a lowercase identifier, or an object {type, min_age, min_age_lookup, conditions} where min_age is an interval string (e.g. 6 hours) gating the guard to rows older than that age (UPDATE/DELETE only), min_age_lookup resolves per-row windows from a lookup table, and conditions is a declarative WHEN-clause tree compiled by build_condition_expr.';
 
 ALTER TABLE metaschema_public.table 
   ADD COLUMN inherits_id uuid

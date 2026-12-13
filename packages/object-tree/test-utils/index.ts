@@ -402,7 +402,7 @@ export class FlowGraphHelper {
     meta?: NodeMeta
   ): Promise<void> {
     const data: Record<string, unknown> = {
-      type: 'graphInput',
+      type: 'core:graphInput',
       props: [
         { name: 'portName', value: portName },
         { name: 'dataType', value: dataType }
@@ -422,7 +422,7 @@ export class FlowGraphHelper {
     meta?: NodeMeta
   ): Promise<void> {
     const data: Record<string, unknown> = {
-      type: 'graphOutput',
+      type: 'core:graphOutput',
       props: [
         { name: 'portName', value: portName },
         { name: 'dataType', value: dataType }
@@ -450,7 +450,7 @@ export class FlowGraphHelper {
       props.push({ name: 'default', value: defaultValue });
     }
     const data: Record<string, unknown> = {
-      type: 'graphProp',
+      type: 'core:graphProp',
       props
     };
     if (meta) data.meta = meta;
@@ -461,7 +461,7 @@ export class FlowGraphHelper {
    * Insert a subnet node (container for nested graph)
    */
   async insertSubnet(key: string, meta?: NodeMeta): Promise<void> {
-    const data: Record<string, unknown> = { type: 'subnet' };
+    const data: Record<string, unknown> = { type: 'core:subnet' };
     if (meta) data.meta = meta;
     await this.helper.insertNode([...this.basePath, 'nodes', key], data);
   }
