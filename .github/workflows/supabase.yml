@@ -5,10 +5,12 @@ on:
       - main
     paths:
       - 'packages/supabase/**'
+      - '.nvmrc'
       - '.github/workflows/supabase.yml'
   pull_request:
     paths:
       - 'packages/supabase/**'
+      - '.nvmrc'
       - '.github/workflows/supabase.yml'
   workflow_dispatch:
 
@@ -54,7 +56,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version-file: .nvmrc
           cache: 'pnpm'
 
       - name: Install
