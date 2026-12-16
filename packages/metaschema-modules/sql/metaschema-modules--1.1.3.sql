@@ -3532,6 +3532,7 @@ CREATE TABLE metaschema_modules_public.agent_module (
   has_runs boolean NOT NULL DEFAULT false,
   has_attachments boolean NOT NULL DEFAULT false,
   has_projects boolean NOT NULL DEFAULT false,
+  has_machine_placement boolean NOT NULL DEFAULT false,
   default_visibility text NOT NULL DEFAULT 'private' CONSTRAINT default_visibility_chk CHECK (default_visibility IN ('private', 'entity')),
   api_name text DEFAULT 'agent',
   private_api_name text DEFAULT NULL,
