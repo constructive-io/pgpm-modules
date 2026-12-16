@@ -81,6 +81,11 @@ CREATE TABLE metaschema_modules_public.agent_module (
   -- project_id on the thread table. Off by default, so an install that does not
   -- ask for projects has neither the table nor the column.
   has_projects boolean NOT NULL DEFAULT false,
+  -- Machine placement: a nullable machine_id and agent_mode on the thread
+  -- table, naming the enrolled machine a thread runs on and the agent that
+  -- runs it there. Off by default, so an install with no remote machines has
+  -- neither column.
+  has_machine_placement boolean NOT NULL DEFAULT false,
   -- The DDL default of the thread table's visibility column, and nothing more:
   -- who may read a thread is decided per row by that column, never by how the
   -- module was installed. 'private' (owner only) or 'entity' (scope members).
