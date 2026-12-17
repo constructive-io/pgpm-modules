@@ -34,7 +34,6 @@ CREATE TABLE metaschema_modules_public.agent_module (
   run_table_id uuid DEFAULT NULL,
   event_table_id uuid DEFAULT NULL,
   workspace_table_id uuid DEFAULT NULL,
-  project_table_id uuid DEFAULT NULL,
 
   -- Table names (input to the generator)
   thread_table_name text NOT NULL DEFAULT 'agent_thread',
@@ -49,7 +48,6 @@ CREATE TABLE metaschema_modules_public.agent_module (
   run_table_name text NOT NULL DEFAULT 'agent_run',
   event_table_name text NOT NULL DEFAULT 'agent_event',
   workspace_table_name text NOT NULL DEFAULT 'agent_run_workspace',
-  project_table_name text NOT NULL DEFAULT 'agent_project',
 
   -- Name of the AST-generated run cost settlement function in the private
   -- schema (agent_run.total_cost / token_usage from priced inference_log
@@ -77,10 +75,6 @@ CREATE TABLE metaschema_modules_public.agent_module (
   -- turning it on *requires* that storage module — an attachment with nowhere to
   -- live fails provisioning rather than accepting a file it cannot store.
   has_attachments boolean NOT NULL DEFAULT false,
-  -- Projects: a named home that threads can be filed under, with a nullable
-  -- project_id on the thread table. Off by default, so an install that does not
-  -- ask for projects has neither the table nor the column.
-  has_projects boolean NOT NULL DEFAULT false,
   -- Machine placement: a nullable machine_id and agent_mode on the thread
   -- table, naming the enrolled machine a thread runs on and the agent that
   -- runs it there. Off by default, so an install with no remote machines has
@@ -141,7 +135,6 @@ CREATE TABLE metaschema_modules_public.agent_module (
   CONSTRAINT agent_module_run_table_fkey FOREIGN KEY (run_table_id) REFERENCES metaschema_public.table (id) ON DELETE CASCADE,
   CONSTRAINT agent_module_event_table_fkey FOREIGN KEY (event_table_id) REFERENCES metaschema_public.table (id) ON DELETE CASCADE,
   CONSTRAINT agent_module_workspace_table_fkey FOREIGN KEY (workspace_table_id) REFERENCES metaschema_public.table (id) ON DELETE CASCADE,
-  CONSTRAINT agent_module_project_table_fkey FOREIGN KEY (project_table_id) REFERENCES metaschema_public.table (id) ON DELETE CASCADE,
   CONSTRAINT agent_module_entity_table_fkey FOREIGN KEY (entity_table_id) REFERENCES metaschema_public.table (id) ON DELETE CASCADE
 );
 
@@ -158,7 +151,6 @@ CREATE INDEX agent_module_resource_repository_table_id_idx ON metaschema_modules
 CREATE INDEX agent_module_run_table_id_idx ON metaschema_modules_public.agent_module ( run_table_id );
 CREATE INDEX agent_module_event_table_id_idx ON metaschema_modules_public.agent_module ( event_table_id );
 CREATE INDEX agent_module_workspace_table_id_idx ON metaschema_modules_public.agent_module ( workspace_table_id );
-CREATE INDEX agent_module_project_table_id_idx ON metaschema_modules_public.agent_module ( project_table_id );
 CREATE INDEX agent_module_task_table_id_idx ON metaschema_modules_public.agent_module ( task_table_id );
 CREATE INDEX agent_module_thread_table_id_idx ON metaschema_modules_public.agent_module ( thread_table_id );
 CREATE INDEX agent_module_private_schema_id_idx ON metaschema_modules_public.agent_module ( private_schema_id );
@@ -180,6 +172,5 @@ COMMENT ON COLUMN metaschema_modules_public.agent_module.thread_table_id IS '@mo
 COMMENT ON COLUMN metaschema_modules_public.agent_module.run_table_id IS '@module_table';
 COMMENT ON COLUMN metaschema_modules_public.agent_module.event_table_id IS '@module_table';
 COMMENT ON COLUMN metaschema_modules_public.agent_module.workspace_table_id IS '@module_table';
-COMMENT ON COLUMN metaschema_modules_public.agent_module.project_table_id IS '@module_table';
 
 COMMIT;

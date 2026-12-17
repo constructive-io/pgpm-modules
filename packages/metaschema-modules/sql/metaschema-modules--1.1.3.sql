@@ -3510,7 +3510,6 @@ CREATE TABLE metaschema_modules_public.agent_module (
   run_table_id uuid DEFAULT NULL,
   event_table_id uuid DEFAULT NULL,
   workspace_table_id uuid DEFAULT NULL,
-  project_table_id uuid DEFAULT NULL,
   thread_table_name text NOT NULL DEFAULT 'agent_thread',
   message_table_name text NOT NULL DEFAULT 'agent_message',
   task_table_name text NOT NULL DEFAULT 'agent_task',
@@ -3523,7 +3522,6 @@ CREATE TABLE metaschema_modules_public.agent_module (
   run_table_name text NOT NULL DEFAULT 'agent_run',
   event_table_name text NOT NULL DEFAULT 'agent_event',
   workspace_table_name text NOT NULL DEFAULT 'agent_run_workspace',
-  project_table_name text NOT NULL DEFAULT 'agent_project',
   settle_run_cost_function_name text NOT NULL DEFAULT '',
   has_plans boolean NOT NULL DEFAULT false,
   has_resources boolean NOT NULL DEFAULT false,
@@ -3531,7 +3529,6 @@ CREATE TABLE metaschema_modules_public.agent_module (
   has_repository_resources boolean NOT NULL DEFAULT false,
   has_runs boolean NOT NULL DEFAULT false,
   has_attachments boolean NOT NULL DEFAULT false,
-  has_projects boolean NOT NULL DEFAULT false,
   has_machine_placement boolean NOT NULL DEFAULT false,
   default_visibility text NOT NULL DEFAULT 'private' CONSTRAINT default_visibility_chk CHECK (default_visibility IN ('private', 'entity')),
   api_name text DEFAULT 'agent',
@@ -3603,10 +3600,6 @@ CREATE TABLE metaschema_modules_public.agent_module (
     FOREIGN KEY(workspace_table_id)
     REFERENCES metaschema_public.table (id)
     ON DELETE CASCADE,
-  CONSTRAINT agent_module_project_table_fkey
-    FOREIGN KEY(project_table_id)
-    REFERENCES metaschema_public.table (id)
-    ON DELETE CASCADE,
   CONSTRAINT agent_module_entity_table_fkey
     FOREIGN KEY(entity_table_id)
     REFERENCES metaschema_public.table (id)
@@ -3636,8 +3629,6 @@ CREATE INDEX agent_module_run_table_id_idx ON metaschema_modules_public.agent_mo
 CREATE INDEX agent_module_event_table_id_idx ON metaschema_modules_public.agent_module (event_table_id);
 
 CREATE INDEX agent_module_workspace_table_id_idx ON metaschema_modules_public.agent_module (workspace_table_id);
-
-CREATE INDEX agent_module_project_table_id_idx ON metaschema_modules_public.agent_module (project_table_id);
 
 CREATE INDEX agent_module_task_table_id_idx ON metaschema_modules_public.agent_module (task_table_id);
 
@@ -3670,8 +3661,6 @@ COMMENT ON COLUMN metaschema_modules_public.agent_module.run_table_id IS '@modul
 COMMENT ON COLUMN metaschema_modules_public.agent_module.event_table_id IS '@module_table';
 
 COMMENT ON COLUMN metaschema_modules_public.agent_module.workspace_table_id IS '@module_table';
-
-COMMENT ON COLUMN metaschema_modules_public.agent_module.project_table_id IS '@module_table';
 
 CREATE TABLE metaschema_modules_public.merkle_store_module (
   id uuid PRIMARY KEY DEFAULT uuidv7(),
