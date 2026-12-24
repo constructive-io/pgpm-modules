@@ -218,6 +218,12 @@ DECLARE
     -- no_principal validation (principal-caller refusal)
     v_no_principal jsonb;
 
+    -- methods, accepts_shortcuts and max_age validation (per-guard narrowing)
+    v_methods jsonb;
+    v_accepts_shortcuts jsonb;
+    v_max_age jsonb;
+    v_max_age_interval interval;
+
     -- only_authenticated validation (user-claim requirement)
     v_only_authenticated jsonb;
 
@@ -293,7 +299,7 @@ BEGIN
             END IF;
 
             FOR v_obj_key IN SELECT key FROM jsonb_each(v_value) LOOP
-                IF v_obj_key NOT IN ('type', 'min_age', 'min_age_lookup', 'min_age_anchor', 'min_age_unless', 'allow_system', 'no_principal', 'only_authenticated', 'owner_field', 'conditions', 'related_conditions') THEN
+                IF v_obj_key NOT IN ('type', 'min_age', 'min_age_lookup', 'min_age_anchor', 'min_age_unless', 'allow_system', 'no_principal', 'methods', 'accepts_shortcuts', 'max_age', 'only_authenticated', 'owner_field', 'conditions', 'related_conditions') THEN
                     RETURN false;
                 END IF;
             END LOOP;
@@ -433,6 +439,43 @@ BEGIN
             v_no_principal := v_value -> 'no_principal';
             IF v_no_principal IS NOT NULL THEN
                 IF jsonb_typeof(v_no_principal) != 'boolean' THEN
+                    RETURN false;
+                END IF;
+            END IF;
+
+            v_methods := v_value -> 'methods';
+            IF v_methods IS NOT NULL THEN
+                IF jsonb_typeof(v_methods) != 'array'
+                   OR jsonb_array_length(v_methods) = 0
+                   OR EXISTS (
+                       SELECT 1 FROM jsonb_array_elements(v_methods) AS m(method)
+                       WHERE jsonb_typeof(m.method) != 'string'
+                          OR m.method #>> '{}' !~ '^[a-z][a-z0-9_]*$'
+                   ) THEN
+                    RETURN false;
+                END IF;
+            END IF;
+
+            v_accepts_shortcuts := v_value -> 'accepts_shortcuts';
+            IF v_accepts_shortcuts IS NOT NULL THEN
+                IF jsonb_typeof(v_accepts_shortcuts) != 'boolean' THEN
+                    RETURN false;
+                END IF;
+            END IF;
+
+            v_max_age := v_value -> 'max_age';
+            IF v_max_age IS NOT NULL THEN
+                IF jsonb_typeof(v_max_age) != 'string' THEN
+                    RETURN false;
+                END IF;
+
+                BEGIN
+                    v_max_age_interval := (v_max_age #>> '{}')::interval;
+                EXCEPTION WHEN OTHERS THEN
+                    RETURN false;
+                END;
+
+                IF v_max_age_interval <= interval '0' THEN
                     RETURN false;
                 END IF;
             END IF;

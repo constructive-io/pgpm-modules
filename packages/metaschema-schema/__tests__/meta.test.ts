@@ -289,6 +289,28 @@ describe('metaschema_schema functionality', () => {
 
     // The option is renamed in place, with no alias. It never checked for a
     // person. It checks that the caller is not an API key or an agent.
+    it('takes methods as a non-empty list of lowercase identifiers', async () => {
+      expect(await isValid({ DELETE: { type: 'mfa', methods: ['totp', 'webauthn_uv'] } })).toBe(true);
+      expect(await isValid({ DELETE: { type: 'mfa', methods: [] } })).toBe(false);
+      expect(await isValid({ DELETE: { type: 'mfa', methods: 'totp' } })).toBe(false);
+      expect(await isValid({ DELETE: { type: 'mfa', methods: ['TOTP'] } })).toBe(false);
+      expect(await isValid({ DELETE: { type: 'mfa', methods: [1] } })).toBe(false);
+      expect(await isValid({ DELETE: { type: 'mfa', methods: ["x'); DROP TABLE users; --"] } })).toBe(false);
+    });
+
+    it('takes accepts_shortcuts as a boolean', async () => {
+      expect(await isValid({ DELETE: { type: 'mfa', accepts_shortcuts: false } })).toBe(true);
+      expect(await isValid({ DELETE: { type: 'mfa', accepts_shortcuts: 'false' } })).toBe(false);
+    });
+
+    it('takes max_age as a positive interval string', async () => {
+      expect(await isValid({ DELETE: { type: 'mfa', max_age: '5 minutes' } })).toBe(true);
+      expect(await isValid({ DELETE: { type: 'mfa', max_age: 'soon' } })).toBe(false);
+      expect(await isValid({ DELETE: { type: 'mfa', max_age: '0' } })).toBe(false);
+      expect(await isValid({ DELETE: { type: 'mfa', max_age: '-5 minutes' } })).toBe(false);
+      expect(await isValid({ DELETE: { type: 'mfa', max_age: 5 } })).toBe(false);
+    });
+
     it('takes no_principal as a boolean, and refuses the name it replaced', async () => {
       expect(await isValid({ DELETE: { no_principal: true } })).toBe(true);
       expect(await isValid({ DELETE: { no_principal: 'yes' } })).toBe(false);
