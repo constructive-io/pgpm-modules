@@ -20,6 +20,7 @@ jobs:
           - base32
           - totp
           - jwt-claims
+          - pg18-shim
           - defaults
           - measurements
           - metaschema-schema
