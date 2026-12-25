@@ -1,0 +1,5 @@
+%syntax-version=1.0.0
+%project=pgpm-pg18-shim
+%uri=pgpm-pg18-shim
+
+functions/uuidv7 2026-11-28T00:00:00Z Constructive <developers@constructive.io> # add opt-in UUIDv7 fallback
