@@ -90,6 +90,21 @@ select base32.decode('MZXW6===');
 -- foo
 ```
 
+### Crockford Base32
+
+`base32.encode_crockford(input bytea, grouped boolean DEFAULT false)` encodes
+raw bytes using `0123456789ABCDEFGHJKMNPQRSTVWXYZ`, without `=` padding.
+The final five-bit group is zero-filled on the right if needed. Pass `true`
+to separate groups of four characters with hyphens.
+
+```sql
+select base32.encode_crockford(decode('00010203040506070809', 'hex'));
+-- 000G40R40M30E209
+
+select base32.encode_crockford(decode('00010203040506070809', 'hex'), true);
+-- 000G-40R4-0M30-E209
+```
+
 ## Use Cases
 
 ### TOTP Secret Encoding
