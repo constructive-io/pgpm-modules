@@ -107,7 +107,7 @@ INSERT INTO countries.subdivisions (country_code, code, iso_code, name) VALUES
   ('FR', 'BFC', 'FR-BFC', 'Bourgogne-Franche-Comté'),
   ('FR', 'BRE', 'FR-BRE', 'Brittany'),
   ('FR', 'CVL', 'FR-CVL', 'Centre-Val de Loire'),
-  ('FR', 'COR', 'FR-COR', 'Corsica'),
+  ('FR', '20R', 'FR-20R', 'Corsica'),
   ('FR', 'GES', 'FR-GES', 'Grand Est'),
   ('FR', 'HDF', 'FR-HDF', 'Hauts-de-France'),
   ('FR', 'IDF', 'FR-IDF', 'Île-de-France'),
