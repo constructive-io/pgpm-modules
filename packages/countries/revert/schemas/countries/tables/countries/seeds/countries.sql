@@ -2,6 +2,6 @@
 
 BEGIN;
 
-TRUNCATE countries.countries CASCADE;
+DELETE FROM countries.countries;
 
 COMMIT;
