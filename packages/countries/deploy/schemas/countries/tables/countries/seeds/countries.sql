@@ -27,7 +27,7 @@ INSERT INTO countries.countries (code, alpha3, name, dial_code, currency_code, f
   ('BD', 'BGD', 'Bangladesh', '+880', 'BDT', 'bd', '3x2/BD.svg', NULL),
   ('BE', 'BEL', 'Belgium', '+32', 'EUR', 'be', '3x2/BE.svg', NULL),
   ('BF', 'BFA', 'Burkina Faso', '+226', 'XOF', 'bf', '3x2/BF.svg', NULL),
-  ('BG', 'BGR', 'Bulgaria', '+359', 'BGN', 'bg', '3x2/BG.svg', NULL),
+  ('BG', 'BGR', 'Bulgaria', '+359', 'EUR', 'bg', '3x2/BG.svg', NULL),
   ('BH', 'BHR', 'Bahrain', '+973', 'BHD', 'bh', '3x2/BH.svg', NULL),
   ('BI', 'BDI', 'Burundi', '+257', 'BIF', 'bi', '3x2/BI.svg', NULL),
   ('BJ', 'BEN', 'Benin', '+229', 'XOF', 'bj', '3x2/BJ.svg', NULL),
