@@ -1,0 +1,7 @@
+# pgpm-countries extension
+comment = 'ISO 3166-1 countries and ISO 3166-2 subdivisions reference module'
+default_version = '1.0.0'
+module_pathname = '$libdir/pgpm-countries'
+requires = 'plpgsql,pgpm-verify'
+relocatable = false
+superuser = false

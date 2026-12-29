@@ -1,0 +1,42 @@
+{
+  "name": "@pgpm/countries",
+  "version": "1.0.0",
+  "description": "ISO 3166-1 countries (alpha-2/alpha-3, E.164 dial codes, ISO 4217 currency codes, flag slugs) and ISO 3166-2 subdivisions reference module",
+  "author": "Dan Lynch <pyramation@gmail.com>",
+  "contributors": [
+    "Constructive <developers@constructive.io>"
+  ],
+  "keywords": [
+    "postgresql",
+    "pgpm",
+    "countries",
+    "iso-3166",
+    "iso-3166-1",
+    "iso-3166-2",
+    "e164",
+    "currency",
+    "flags"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "bundle": "pgpm package",
+    "test": "jest",
+    "test:watch": "jest --watch"
+  },
+  "dependencies": {
+    "@pgpm/verify": "workspace:*"
+  },
+  "devDependencies": {
+    "pgpm": "^5.41.30"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/constructive-io/pgpm-modules"
+  },
+  "homepage": "https://github.com/constructive-io/pgpm-modules",
+  "bugs": {
+    "url": "https://github.com/constructive-io/pgpm-modules/issues"
+  }
+}

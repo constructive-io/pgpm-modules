@@ -69,3 +69,9 @@
 ### Performance & Tracking
 - [ ] `packages/metrics/measurements` - Measurement utilities
 
+## Reference Data
+
+### Geographic Reference
+- [x] `packages/us-states` - US states, District of Columbia, and inhabited territories (FIPS + ISO 3166-2)
+- [x] `packages/countries` - ISO 3166-1 countries (alpha-2/alpha-3, E.164 dial codes, ISO 4217 currencies, flag slugs) and ISO 3166-2 subdivisions
+

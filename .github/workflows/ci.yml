@@ -37,6 +37,8 @@ jobs:
           - partman
           - db-utils
           - infra-utils
+          - us-states
+          - countries
 
     env:
       PGHOST: localhost

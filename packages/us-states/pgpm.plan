@@ -1,0 +1,7 @@
+%syntax-version=1.0.0
+%project=pgpm-us-states
+%uri=pgpm-us-states
+
+schemas/us_states/schema [pgpm-verify:procedures/assert_schema] 2026-12-29T00:00:00Z constructive <developers@constructive.io> # add us_states schema
+schemas/us_states/tables/states/table [schemas/us_states/schema pgpm-verify:procedures/assert_table pgpm-verify:procedures/assert_index] 2026-12-29T00:00:00Z constructive <developers@constructive.io> # add us_states.states table
+schemas/us_states/tables/states/seeds/states [schemas/us_states/tables/states/table] 2026-12-29T00:00:00Z constructive <developers@constructive.io> # seed US states, DC, and territories

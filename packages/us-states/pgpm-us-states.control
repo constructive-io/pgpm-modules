@@ -1,0 +1,7 @@
+# pgpm-us-states extension
+comment = 'US states, District of Columbia, and inhabited territories reference module'
+default_version = '1.0.0'
+module_pathname = '$libdir/pgpm-us-states'
+requires = 'plpgsql,pgpm-verify'
+relocatable = false
+superuser = false

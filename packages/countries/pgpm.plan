@@ -1,0 +1,9 @@
+%syntax-version=1.0.0
+%project=pgpm-countries
+%uri=pgpm-countries
+
+schemas/countries/schema [pgpm-verify:procedures/assert_schema] 2026-12-29T00:00:00Z constructive <developers@constructive.io> # add countries schema
+schemas/countries/tables/countries/table [schemas/countries/schema pgpm-verify:procedures/assert_table pgpm-verify:procedures/assert_index] 2026-12-29T00:00:00Z constructive <developers@constructive.io> # add countries.countries table
+schemas/countries/tables/subdivisions/table [schemas/countries/tables/countries/table pgpm-verify:procedures/assert_table pgpm-verify:procedures/assert_index] 2026-12-29T00:00:00Z constructive <developers@constructive.io> # add countries.subdivisions table
+schemas/countries/tables/countries/seeds/countries [schemas/countries/tables/countries/table] 2026-12-29T00:00:00Z constructive <developers@constructive.io> # seed ISO 3166-1 countries
+schemas/countries/tables/subdivisions/seeds/subdivisions [schemas/countries/tables/subdivisions/table schemas/countries/tables/countries/seeds/countries] 2026-12-29T00:00:00Z constructive <developers@constructive.io> # seed ISO 3166-2 subdivisions
